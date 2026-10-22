@@ -27,7 +27,7 @@ export function Hud() {
           <span style={{ color: connected ? "#6ee7a8" : "#f87171" }}>● {connected ? (mock ? "mock" : "live") : "mất kết nối"}</span>
         </div>
         <div style={{ display: "flex", gap: 6 }}>
-          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
+          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit(); }}
             placeholder={projectId ? "Nhắn COO…" : "Giao dự án mới cho công ty…"}
             style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #334", background: "#151b2e", color: "#fff" }} />
           <button style={btn("#3b82f6")} onClick={submit}>Gửi</button>
