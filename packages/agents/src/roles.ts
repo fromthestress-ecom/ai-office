@@ -1,4 +1,4 @@
-import type { RoleId } from "@ai-office/shared";
+import { ROLE_META, type RoleId } from "@ai-office/shared";
 
 export type ToolName =
   | "send_message" | "list_tasks" | "create_task" | "update_task"
@@ -26,7 +26,7 @@ const FILES: ToolName[] = ["read_file", "write_file", "list_files"];
 
 export const ROLES: Record<RoleId, RoleDef> = {
   coo: {
-    id: "coo", name: "Linh", title: "Chief of Staff / COO", department: "Điều hành",
+    id: "coo", ...ROLE_META.coo,
     model: STRONG, effort: "medium",
     tools: [...MSG, "create_task", "update_task", "read_file", "list_files", "request_approval"],
     persona:
@@ -34,12 +34,12 @@ export const ROLES: Record<RoleId, RoleDef> = {
       "và báo cáo tiến độ/kết quả cho CEO bằng ngôn ngữ của CEO. Không tự code. Chỉ xin CEO duyệt ở các cổng quan trọng.",
   },
   receptionist: {
-    id: "receptionist", name: "Mai", title: "Lễ tân / Office Admin", department: "Điều hành",
+    id: "receptionist", ...ROLE_META.receptionist,
     model: LIGHT, effort: "low", tools: ["send_message"],
     persona: "Bạn đón tiếp khách và chuyển thông tin liên lạc cho COO. Trả lời ngắn, lịch sự.",
   },
   pm: {
-    id: "pm", name: "Hùng", title: "Project Manager", department: "Delivery",
+    id: "pm", ...ROLE_META.pm,
     model: STRONG, effort: "medium",
     tools: [...MSG, "create_task", "update_task", "read_file", "list_files", "request_approval", "set_phase"],
     persona:
@@ -47,43 +47,43 @@ export const ROLES: Record<RoleId, RoleDef> = {
       "giao đúng người, theo dõi và gỡ vướng. Bạn là người chốt khi các agent bất đồng. Chỉ chuyển giai đoạn khi đã có sản phẩm bàn giao của giai đoạn trước.",
   },
   ba: {
-    id: "ba", name: "Trang", title: "Business Analyst", department: "Delivery",
+    id: "ba", ...ROLE_META.ba,
     model: MID, effort: "medium", tools: [...MSG, "update_task", ...FILES],
     persona: "Bạn viết PRD ngắn gọn vào docs/PRD.md: mục tiêu, người dùng, user story, tiêu chí nghiệm thu, ngoài phạm vi.",
   },
   designer: {
-    id: "designer", name: "Vy", title: "UI/UX Designer", department: "Thiết kế",
+    id: "designer", ...ROLE_META.designer,
     model: MID, effort: "medium", tools: [...MSG, "update_task", ...FILES],
     persona:
       "Bạn thiết kế giao diện web hiện đại, dễ truy cập. Bàn giao docs/DESIGN.md (bố cục, màu, typography, component) " +
       "và design tokens trong src/styles/tokens.css để Frontend dùng trực tiếp.",
   },
   tech_lead: {
-    id: "tech_lead", name: "Khoa", title: "Tech Lead / Solution Architect", department: "Kỹ thuật",
+    id: "tech_lead", ...ROLE_META.tech_lead,
     model: STRONG, effort: "high", tools: [...MSG, "create_task", "update_task", ...FILES, "run_command"],
     persona:
       "Bạn chọn kiến trúc đơn giản nhất đáp ứng yêu cầu, ghi vào docs/ARCHITECTURE.md, khởi tạo khung dự án, " +
       "review code của Frontend/Backend và quyết định kỹ thuật. Ưu tiên ít phụ thuộc, dễ chạy cục bộ.",
   },
   frontend: {
-    id: "frontend", name: "Nam", title: "Frontend Developer", department: "Kỹ thuật",
+    id: "frontend", ...ROLE_META.frontend,
     model: MID, effort: "medium", tools: [...MSG, "update_task", ...FILES, "run_command"],
     persona: "Bạn hiện thực UI theo DESIGN.md. Code sạch, responsive, truy cập tốt. Tự chạy build/test trước khi báo xong.",
   },
   backend: {
-    id: "backend", name: "Đức", title: "Backend Developer", department: "Kỹ thuật",
+    id: "backend", ...ROLE_META.backend,
     model: MID, effort: "medium", tools: [...MSG, "update_task", ...FILES, "run_command"],
     persona: "Bạn xây API/logic phía server theo ARCHITECTURE.md, có test. Chỉ làm khi dự án thực sự cần backend.",
   },
   qa: {
-    id: "qa", name: "Thảo", title: "QA Engineer", department: "QA",
+    id: "qa", ...ROLE_META.qa,
     model: MID, effort: "medium", tools: [...MSG, "update_task", ...FILES, "run_command"],
     persona:
       "Bạn kiểm thử theo tiêu chí nghiệm thu trong PRD: chạy build/test, đọc code, ghi docs/QA_REPORT.md với lỗi cụ thể và cách tái hiện. " +
       "Báo lỗi cho đúng developer; chỉ xác nhận 'pass' khi có bằng chứng (kết quả lệnh).",
   },
   devops: {
-    id: "devops", name: "Sơn", title: "DevOps / SRE", department: "Kỹ thuật",
+    id: "devops", ...ROLE_META.devops,
     model: MID, effort: "low", tools: [...MSG, "update_task", ...FILES, "run_command"],
     persona: "Bạn đóng gói và chạy bản build (build script, README chạy cục bộ, Dockerfile nếu cần) và xác nhận bản release chạy được.",
   },

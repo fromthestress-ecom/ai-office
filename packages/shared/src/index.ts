@@ -5,6 +5,20 @@ export const ROLE_IDS = [
   "tech_lead", "frontend", "backend", "qa", "devops",
 ] as const;
 export const RoleId = z.enum(ROLE_IDS);
+
+/** Thông tin hiển thị của nhân viên (dùng chung cho server và 3D). */
+export const ROLE_META: Record<(typeof ROLE_IDS)[number], { name: string; title: string; department: string }> = {
+  coo: { name: "Linh", title: "Chief of Staff / COO", department: "Điều hành" },
+  receptionist: { name: "Mai", title: "Lễ tân / Office Admin", department: "Điều hành" },
+  pm: { name: "Hùng", title: "Project Manager", department: "Delivery" },
+  ba: { name: "Trang", title: "Business Analyst", department: "Delivery" },
+  designer: { name: "Vy", title: "UI/UX Designer", department: "Thiết kế" },
+  tech_lead: { name: "Khoa", title: "Tech Lead / Solution Architect", department: "Kỹ thuật" },
+  frontend: { name: "Nam", title: "Frontend Developer", department: "Kỹ thuật" },
+  backend: { name: "Đức", title: "Backend Developer", department: "Kỹ thuật" },
+  qa: { name: "Thảo", title: "QA Engineer", department: "QA" },
+  devops: { name: "Sơn", title: "DevOps / SRE", department: "Kỹ thuật" },
+};
 export type RoleId = z.infer<typeof RoleId>;
 
 export const Recipient = z.union([RoleId, z.literal("ceo")]);

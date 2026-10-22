@@ -1,0 +1,77 @@
+import { useState } from "react";
+import { ROLE_META, type RoleId } from "@ai-office/shared";
+import { useOffice } from "../store";
+import { sendCommand } from "../net";
+
+const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", borderRadius: 10, padding: 12, font: "13px system-ui", backdropFilter: "blur(6px)" };
+const btn = (bg: string): React.CSSProperties => ({ background: bg, color: "#fff", border: 0, borderRadius: 6, padding: "6px 12px", cursor: "pointer", font: "600 12px system-ui" });
+const nm = (r: string) => (r === "ceo" ? "CEO" : ROLE_META[r as RoleId]?.name ?? r);
+
+export function Hud() {
+  const { connected, mock, projectId, approvals, feed, tasks, totalTokens } = useOffice();
+  const [text, setText] = useState("");
+  const submit = () => {
+    const t = text.trim();
+    if (!t) return;
+    sendCommand(projectId ? { type: "ceo.message", projectId, text: t } : { type: "project.create", brief: t });
+    setText("");
+  };
+  const list = Object.values(tasks);
+
+  return (
+    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", display: "flex", justifyContent: "space-between", padding: 12, gap: 12 }}>
+      <div style={{ ...box, pointerEvents: "auto", width: 340, display: "flex", flexDirection: "column", gap: 8, maxHeight: "calc(100vh - 24px)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <b>🏢 AI Office</b>
+          <span style={{ color: connected ? "#6ee7a8" : "#f87171" }}>● {connected ? (mock ? "mock" : "live") : "mất kết nối"}</span>
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
+            placeholder={projectId ? "Nhắn COO…" : "Giao dự án mới cho công ty…"}
+            style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #334", background: "#151b2e", color: "#fff" }} />
+          <button style={btn("#3b82f6")} onClick={submit}>Gửi</button>
+        </div>
+        {projectId && (
+          <div style={{ display: "flex", gap: 6 }}>
+            <button style={btn("#64748b")} onClick={() => sendCommand({ type: "project.pause", projectId })}>⏸ Tạm dừng</button>
+            <button style={btn("#64748b")} onClick={() => sendCommand({ type: "project.resume", projectId })}>▶ Tiếp</button>
+            <button style={btn("#b91c1c")} onClick={() => sendCommand({ type: "project.stop", projectId })}>⏹ Dừng</button>
+          </div>
+        )}
+        <div style={{ opacity: 0.7 }}>Tokens: {totalTokens.toLocaleString()}</div>
+        <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+          {[...feed].reverse().map((f) => (
+            <div key={f.key} style={{ opacity: f.kind === "tool" ? 0.6 : 1, borderLeft: `3px solid ${f.kind === "msg" ? "#60a5fa" : f.kind === "phase" ? "#fbbf24" : f.kind === "sys" ? "#f87171" : "#475569"}`, paddingLeft: 6 }}>
+              {f.text.replace(/^(\w+) →/, (_, a) => nm(a) + " →").replace(/→ (\w+):/, (_, b) => "→ " + nm(b) + ":")}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, width: 320, pointerEvents: "none" }}>
+        {approvals.map((a) => (
+          <div key={a.id} style={{ ...box, pointerEvents: "auto", border: "1px solid #fbbf24" }}>
+            <div style={{ color: "#fbbf24", fontWeight: 700 }}>✅ Cần CEO duyệt — {nm(a.from)}</div>
+            <div style={{ fontWeight: 600, margin: "4px 0" }}>{a.title}</div>
+            <div style={{ whiteSpace: "pre-wrap", opacity: 0.85, marginBottom: 8 }}>{a.body}</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button style={btn("#16a34a")} onClick={() => sendCommand({ type: "approval.resolve", projectId: a.projectId, id: a.id, approved: true })}>Duyệt</button>
+              <button style={btn("#dc2626")} onClick={() => sendCommand({ type: "approval.resolve", projectId: a.projectId, id: a.id, approved: false })}>Từ chối</button>
+            </div>
+          </div>
+        ))}
+        {list.length > 0 && (
+          <div style={{ ...box, pointerEvents: "auto" }}>
+            <b>📋 Task board</b>
+            {list.map((t) => (
+              <div key={t.id} style={{ marginTop: 4 }}>
+                <span style={{ opacity: 0.6 }}>#{t.id}</span> {t.title} <span style={{ opacity: 0.6 }}>({nm(t.assignee)})</span>
+                <span style={{ float: "right", color: t.status === "done" ? "#6ee7a8" : "#93c5fd" }}>{t.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
