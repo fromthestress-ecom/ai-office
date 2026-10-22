@@ -19,8 +19,8 @@ export function Hud() {
   const list = Object.values(tasks);
 
   return (
-    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", display: "flex", justifyContent: "space-between", padding: 12, gap: 12 }}>
-      <div style={{ ...box, pointerEvents: "auto", width: 340, display: "flex", flexDirection: "column", gap: 8, maxHeight: "calc(100vh - 24px)" }}>
+    <div className="hud" style={{ position: "fixed", inset: 0, pointerEvents: "none", display: "flex", justifyContent: "space-between", padding: 12, gap: 12 }}>
+      <div className="hud-left" style={{ ...box, pointerEvents: "auto", width: 340, display: "flex", flexDirection: "column", gap: 8, maxHeight: "calc(100vh - 24px)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <b>🏢 AI Office</b>
           <span style={{ color: connected ? "#6ee7a8" : "#f87171" }}>● {connected ? (mock ? "mock" : "live") : "mất kết nối"}</span>
@@ -48,7 +48,7 @@ export function Hud() {
         </div>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, width: 320, pointerEvents: "none" }}>
+      <div className="hud-right" style={{ display: "flex", flexDirection: "column", gap: 12, width: 320, pointerEvents: "none" }}>
         {approvals.map((a) => (
           <div key={a.id} style={{ ...box, pointerEvents: "auto", border: "1px solid #fbbf24" }}>
             <div style={{ color: "#fbbf24", fontWeight: 700 }}>✅ Cần CEO duyệt — {nm(a.from)}</div>

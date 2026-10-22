@@ -4,7 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI Office</title>
-    <style>html,body,#root{margin:0;height:100%;background:#0b1020;font-family:system-ui,sans-serif;overflow:hidden}</style>
+    <style>
+      :root{color-scheme:dark;--bg:#0b1020}
+      html,body,#root{margin:0;height:100%;background:var(--bg);font-family:system-ui,sans-serif;overflow:hidden}
+      @media (max-width:720px){
+        .hud{flex-direction:column}
+        .hud-left,.hud-right{width:auto!important;box-sizing:border-box}
+        .hud-left{max-height:40vh!important}
+        .hud-right{max-height:34vh;overflow:auto}
+      }
+    </style>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>

@@ -87,3 +87,5 @@ export const CeoCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("project.stop"), projectId: z.string() }),
 ]);
 export type CeoCommand = z.infer<typeof CeoCommand>;
+
+export * from "./mock-script";
