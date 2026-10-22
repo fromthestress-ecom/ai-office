@@ -38,6 +38,9 @@ export const MOCK_SCRIPT: MockStep[] = [
 ];
 
 
+/** File đánh dấu workspace chỉ chứa sản phẩm mẫu (do kịch bản mock ghi), không phải do agent tạo. */
+export const SAMPLE_MARKER = ".ai-office-sample";
+
 /** Sản phẩm mẫu: server mock ghi ra workspace thật, demo trong trình duyệt giữ trong bộ nhớ. Khoá = đường dẫn tương đối. */
 export const MOCK_FILES: Record<string, string> = {
   "docs/PRD.md": `# PRD: Landing page tiệm cà phê
@@ -115,7 +118,7 @@ Giúp khách quanh khu phố biết tiệm, xem thực đơn và tìm đường 
     <div class="item"><b>Điện thoại</b>0900 000 000</div>
   </div>
 </main>
-<footer>Trang mẫu do AI Office tạo (kịch bản demo).</footer>
+<footer>Trang mẫu có sẵn của kịch bản demo, không phải do AI viết.</footer>
 </body>
 </html>
 `,

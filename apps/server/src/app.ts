@@ -5,7 +5,7 @@ import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { resolveInside } from "@ai-office/agents";
 import { CeoCommand, type OfficeEvent } from "@ai-office/shared";
-import { listFiles, mimeOf, previewRoot, readTextFile } from "./files.js";
+import { isSample, listFiles, mimeOf, previewRoot, readTextFile } from "./files.js";
 import { workspacePath } from "./db.js";
 import type { Manager } from "./manager.js";
 
@@ -30,7 +30,7 @@ export async function buildApp(mgr: Manager, opts: { logger?: boolean } = {}) {
   app.get<{ Params: { id: string } }>("/api/projects/:id/files", async (req, reply) => {
     const dir = workspaceOf(req.params.id, reply);
     if (!dir) return;
-    return { workspaceDir: dir, previewUrl: previewRoot(dir) ? `/preview/${req.params.id}/` : null, files: listFiles(dir) };
+    return { workspaceDir: dir, sample: isSample(dir), previewUrl: previewRoot(dir) ? `/preview/${req.params.id}/` : null, files: listFiles(dir) };
   });
 
   app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/projects/:id/file", async (req, reply) => {

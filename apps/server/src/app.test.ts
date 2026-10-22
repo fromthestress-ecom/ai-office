@@ -31,6 +31,7 @@ describe("files API", () => {
     const j = r.json();
     expect(j.previewUrl).toBe(`/preview/${ID}/`);
     expect(j.workspaceDir).toContain(ID);
+    expect(j.sample).toBe(false);
     expect(j.files.map((f: { path: string }) => f.path)).toContain("docs/PRD.md");
   });
   it("rejects malformed and unknown project ids", async () => {
@@ -65,5 +66,18 @@ describe("preview", () => {
     const r = await app.inject("/api/projects/p_00000001/files");
     expect(r.json().previewUrl).toBeNull();
     expect((await app.inject("/preview/p_00000001/")).statusCode).toBe(404);
+  });
+});
+
+describe("sample projects", () => {
+  it("flags projects whose workspace carries the sample marker", async () => {
+    mgr.db.insertProject("p_00000002", "mock");
+    const ws = path.join(process.env.AI_OFFICE_WORKSPACES!, "p_00000002");
+    fs.mkdirSync(ws, { recursive: true });
+    fs.writeFileSync(path.join(ws, ".ai-office-sample"), "mock");
+    fs.writeFileSync(path.join(ws, "index.html"), "<h1>mẫu</h1>");
+    const j = (await app.inject("/api/projects/p_00000002/files")).json();
+    expect(j.sample).toBe(true);
+    expect(j.files.map((f: { path: string }) => f.path)).toEqual(["index.html"]);
   });
 });

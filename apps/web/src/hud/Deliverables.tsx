@@ -5,6 +5,14 @@ import { fetchFile, fetchFiles, type FileContent, type FileList } from "../api";
 
 const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", borderRadius: 10, padding: 12, font: "13px system-ui", backdropFilter: "blur(6px)" };
 const btn = (bg: string): React.CSSProperties => ({ background: bg, color: "#fff", border: 0, borderRadius: 6, padding: "6px 10px", cursor: "pointer", font: "600 12px system-ui", textDecoration: "none", display: "inline-block" });
+const SAMPLE_NOTE = "Trang mẫu có sẵn, không phải sản phẩm do AI viết. Chạy agent thật (có ANTHROPIC_API_KEY) để tạo sản phẩm thực.";
+function SampleBanner({ compact = false }: { compact?: boolean }) {
+  return (
+    <div role="note" style={{ background: "#78350f", color: "#fde68a", border: "1px solid #f59e0b", borderRadius: 8, padding: compact ? "6px 10px" : "8px 10px", fontSize: 12, lineHeight: 1.4 }}>
+      <b>⚠ Dữ liệu mẫu.</b> {SAMPLE_NOTE}
+    </div>
+  );
+}
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
 
 type View = { kind: "file"; path: string } | { kind: "preview" } | undefined;
@@ -50,9 +58,10 @@ export function Deliverables() {
     <div style={{ ...box, pointerEvents: "auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <b>📁 Sản phẩm {count > 0 && <span style={{ opacity: 0.6, fontWeight: 400 }}>({count})</span>}</b>
-        {list?.demo && <span style={{ fontSize: 11, color: "#fbbf24" }}>Dữ liệu mẫu (demo)</span>}
+        {list?.sample && <span style={{ fontSize: 11, color: "#fbbf24", fontWeight: 700 }}>MẪU</span>}
       </div>
       {error && <div style={{ color: "#f87171", marginTop: 6 }}>Không tải được danh sách file ({error}).</div>}
+      {list?.sample && <div style={{ marginTop: 8 }}><SampleBanner compact /></div>}
       {list && (
         <>
           <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "8px 0", fontSize: 11 }}>
@@ -116,6 +125,7 @@ function Viewer({ projectId, list, view, onClose }: { projectId: string; list: F
           <b style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</b>
           <button style={btn("#475569")} onClick={onClose} autoFocus>Đóng</button>
         </div>
+        {list.sample && <SampleBanner />}
         {view.kind === "preview" ? (
           <iframe title="Xem trước" sandbox="allow-scripts allow-forms" {...(list.previewHtml !== undefined ? { srcDoc: list.previewHtml } : { src: list.previewUrl ?? undefined })}
             style={{ flex: 1, minHeight: 0, border: 0, borderRadius: 8, background: "#fff" }} />

@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveInside } from "@ai-office/agents";
+import { SAMPLE_MARKER } from "@ai-office/shared";
 
 export interface FileEntry { path: string; size: number; mtime: number }
 
-const SKIP = new Set(["node_modules", ".git"]);
+const SKIP = new Set(["node_modules", ".git", SAMPLE_MARKER]);
 const MAX_FILES = 500;
 const MAX_TEXT = 200 * 1024;
 
@@ -61,3 +62,6 @@ const MIME: Record<string, string> = {
   ".woff": "font/woff", ".woff2": "font/woff2", ".map": "application/json",
 };
 export const mimeOf = (file: string) => MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+
+/** Workspace chỉ chứa sản phẩm mẫu của kịch bản mock (có file đánh dấu). */
+export const isSample = (root: string) => fs.existsSync(path.join(root, SAMPLE_MARKER));

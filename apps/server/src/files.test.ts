@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { listFiles, previewRoot, readTextFile } from "./files.js";
+import { SAMPLE_MARKER } from "@ai-office/shared";
+import { isSample, listFiles, previewRoot, readTextFile } from "./files.js";
 
 let root: string;
 const write = (rel: string, data: string | Buffer) => {
@@ -60,5 +61,16 @@ describe("previewRoot", () => {
     expect(previewRoot(root)).toBe(path.join(root, "."));
     write("dist/index.html", "<h1>dist</h1>");
     expect(previewRoot(root)).toBe(path.join(root, "dist"));
+  });
+});
+
+describe("sample marker", () => {
+  it("is detected but hidden from the file list", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sample-"));
+    fs.writeFileSync(path.join(dir, "index.html"), "x");
+    expect(isSample(dir)).toBe(false);
+    fs.writeFileSync(path.join(dir, SAMPLE_MARKER), "mock");
+    expect(isSample(dir)).toBe(true);
+    expect(listFiles(dir).map((f) => f.path)).toEqual(["index.html"]);
   });
 });

@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { MOCK_FILES, MOCK_SCRIPT as SCRIPT } from "@ai-office/shared";
+import { MOCK_FILES, MOCK_SCRIPT as SCRIPT, SAMPLE_MARKER } from "@ai-office/shared";
 import type { Company } from "./company.js";
 
 export async function runMock(c: Company, speed = 1) {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms / speed));
   const bus = c.busFor();
+  fs.writeFileSync(path.join(c.workspaceDir, SAMPLE_MARKER), "Sản phẩm mẫu do kịch bản mock ghi; không phải do agent tạo.\n");
   // Brief của CEO đã được Company.start() gửi cho COO; bỏ bước đầu của kịch bản để không phát trùng.
   const steps = SCRIPT.filter((s, i) => !(i === 0 && "say" in s && s.say[0] === "ceo"));
   for (const s of steps) {
