@@ -1,4 +1,4 @@
-import { MOCK_SCRIPT, type CeoCommand, type OfficeEvent, type NewEvent } from "@ai-office/shared";
+import { MOCK_FILES, MOCK_SCRIPT, type CeoCommand, type OfficeEvent, type NewEvent } from "@ai-office/shared";
 import { useOffice } from "./store";
 
 /** Demo chạy hoàn toàn trong trình duyệt: phát lại kịch bản mock qua đúng đường Event như server. */
@@ -7,6 +7,10 @@ let paused = false;
 const approvals = new Map<string, () => void>();
 let projectId = "demo_0";
 
+/** Sản phẩm mẫu của demo (trong bộ nhớ): đường dẫn → nội dung + thời điểm ghi. */
+export const demoFiles = new Map<string, { text: string; mtime: number }>();
+export const demoProjectId = () => projectId;
+
 const emit = (e: NewEvent) => useOffice.getState().apply({ ...e, ts: Date.now(), projectId } as OfficeEvent);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -14,6 +18,7 @@ export function startDemo(brief = "Làm landing page cho tiệm cà phê") {
   const me = ++run;
   paused = false;
   approvals.clear();
+  demoFiles.clear();
   projectId = `demo_${me}`;
   void play(me, brief);
 }
@@ -26,7 +31,11 @@ async function play(me: number, brief: string) {
     if ("say" in s) {
       emit({ type: "agent.message", from: s.say[0], to: s.say[1], text: first ? brief : s.say[2] });
       first = false;
-    } else if ("tool" in s) emit({ type: "agent.tool_call", agent: s.tool[0], tool: s.tool[1], summary: s.tool[2] });
+    } else if ("tool" in s) {
+      const rel = s.tool[1] === "write_file" ? s.tool[2].replace(/^ghi /, "") : undefined;
+      if (rel && MOCK_FILES[rel] !== undefined) demoFiles.set(rel, { text: MOCK_FILES[rel], mtime: Date.now() });
+      emit({ type: "agent.tool_call", agent: s.tool[0], tool: s.tool[1], summary: s.tool[2] });
+    }
     else if ("think" in s) emit({ type: "agent.thinking", agent: s.think });
     else if ("idle" in s) emit({ type: "agent.idle", agent: s.idle });
     else if ("phase" in s) emit({ type: "project.phase", phase: s.phase });

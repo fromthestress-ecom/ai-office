@@ -25,6 +25,15 @@ Không có `ANTHROPIC_API_KEY` thì server tự vào chế độ mock.
 - `apps/server` – `Company` (hộp thư, task board, cổng duyệt, ngân sách token), Fastify + WebSocket, CLI, kịch bản mock.
 - `apps/web` – React Three Fiber: văn phòng, thành phố, nhân vật, HUD (chat, duyệt, task board).
 
+## Sản phẩm nằm ở đâu
+
+- File của mỗi dự án nằm ở `workspaces/<mã dự án>/` trên máy chạy server (mỗi dự án là một git repo).
+- Trong HUD, mục **📁 Sản phẩm** liệt kê file, bấm để xem nội dung, có nút **Chép** đường dẫn thư mục.
+- **▶ Xem trang** hiện trang đã dựng ngay trong HUD; **Mở preview ↗** mở `http://127.0.0.1:8787/preview/<mã dự án>/` ở tab mới.
+- Preview phục vụ site tĩnh: ưu tiên `dist/`, `build/`, `out/`, `public/` có `index.html`, rồi đến `index.html` ở gốc dự án. Dự án cần backend hoặc dev server thì chưa xem được qua preview.
+- Mã trong preview do agent sinh nên được cách ly bằng `Content-Security-Policy: sandbox`.
+- `pnpm server -- --mock` ghi sẵn một landing page mẫu để thử tính năng này mà không tốn token. Bản demo trên trình duyệt (`pnpm --filter @ai-office/web build:demo`) dùng cùng dữ liệu mẫu trong bộ nhớ.
+
 ## An toàn
 
 - File tool bị khoá trong `workspaces/<project>/` (chặn `..`, đường dẫn tuyệt đối, symlink).

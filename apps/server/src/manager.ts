@@ -7,12 +7,13 @@ import { runMock } from "./mock.js";
 
 /** Quản lý các dự án đang chạy và định tuyến lệnh của CEO. */
 export class Manager {
-  readonly db: Db = openDb();
+  readonly db: Db;
   readonly projects = new Map<string, Company>();
   private client = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN ? new Anthropic() : undefined;
   readonly mock: boolean;
 
-  constructor(opts: { forceMock?: boolean } = {}) {
+  constructor(opts: { forceMock?: boolean; dbFile?: string } = {}) {
+    this.db = openDb(opts.dbFile);
     this.mock = opts.forceMock || !this.client;
   }
 

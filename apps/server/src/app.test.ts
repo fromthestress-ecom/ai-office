@@ -1,0 +1,69 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const base = fs.mkdtempSync(path.join(os.tmpdir(), "app-"));
+process.env.AI_OFFICE_WORKSPACES = path.join(base, "workspaces");
+const { buildApp } = await import("./app.js");
+const { Manager } = await import("./manager.js");
+
+const ID = "p_0a1b2c3d";
+let app: Awaited<ReturnType<typeof buildApp>>;
+let mgr: InstanceType<typeof Manager>;
+
+beforeAll(async () => {
+  mgr = new Manager({ forceMock: true, dbFile: path.join(base, "t.sqlite") });
+  mgr.db.insertProject(ID, "brief");
+  const ws = path.join(process.env.AI_OFFICE_WORKSPACES!, ID);
+  fs.mkdirSync(path.join(ws, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "docs/PRD.md"), "# PRD");
+  fs.writeFileSync(path.join(ws, "index.html"), "<h1>Xin chào</h1>");
+  fs.writeFileSync(path.join(ws, "app.js"), "console.log(1)");
+  app = await buildApp(mgr, { logger: false });
+});
+afterAll(async () => { await app.close(); mgr.db.close(); });
+
+describe("files API", () => {
+  it("lists files with a preview url", async () => {
+    const r = await app.inject(`/api/projects/${ID}/files`);
+    expect(r.statusCode).toBe(200);
+    const j = r.json();
+    expect(j.previewUrl).toBe(`/preview/${ID}/`);
+    expect(j.workspaceDir).toContain(ID);
+    expect(j.files.map((f: { path: string }) => f.path)).toContain("docs/PRD.md");
+  });
+  it("rejects malformed and unknown project ids", async () => {
+    expect((await app.inject("/api/projects/..%2Fetc/files")).statusCode).toBe(400);
+    expect((await app.inject("/api/projects/p_ffffffff/files")).statusCode).toBe(404);
+  });
+  it("reads a file and refuses paths outside the workspace", async () => {
+    expect((await app.inject(`/api/projects/${ID}/file?path=docs/PRD.md`)).json().text).toBe("# PRD");
+    expect((await app.inject(`/api/projects/${ID}/file?path=../../t.sqlite`)).statusCode).toBe(404);
+    expect((await app.inject(`/api/projects/${ID}/file?path=/etc/passwd`)).statusCode).toBe(404);
+  });
+});
+
+describe("preview", () => {
+  it("serves index.html sandboxed, with correct types for other files", async () => {
+    const r = await app.inject(`/preview/${ID}/`);
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toContain("Xin chào");
+    expect(r.headers["content-security-policy"]).toBe("sandbox allow-scripts allow-forms");
+    expect(r.headers["x-content-type-options"]).toBe("nosniff");
+    expect(r.headers["content-type"]).toContain("text/html");
+    expect((await app.inject(`/preview/${ID}/app.js`)).headers["content-type"]).toContain("javascript");
+  });
+  it("blocks traversal and unknown projects", async () => {
+    expect((await app.inject(`/preview/${ID}/..%2F..%2Ft.sqlite`)).statusCode).toBe(404);
+    expect((await app.inject(`/preview/${ID}/%2Fetc%2Fpasswd`)).statusCode).toBe(404);
+    expect((await app.inject(`/preview/p_ffffffff/`)).statusCode).toBe(404);
+    expect((await app.inject(`/preview/not-an-id/`)).statusCode).toBe(400);
+  });
+  it("reports no preview url when there is no index.html", async () => {
+    mgr.db.insertProject("p_00000001", "x");
+    const r = await app.inject("/api/projects/p_00000001/files");
+    expect(r.json().previewUrl).toBeNull();
+    expect((await app.inject("/preview/p_00000001/")).statusCode).toBe(404);
+  });
+});

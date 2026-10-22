@@ -33,7 +33,7 @@ export function openDb(file = path.join(ROOT, "ai-office.sqlite")) {
 export type Db = ReturnType<typeof openDb>;
 
 export function workspacePath(projectId: string) {
-  const dir = path.join(ROOT, "workspaces", projectId);
+  const dir = path.join(process.env.AI_OFFICE_WORKSPACES ?? path.join(ROOT, "workspaces"), projectId);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

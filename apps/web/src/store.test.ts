@@ -34,4 +34,14 @@ describe("reduce", () => {
     const gone = reduce({ ...s0(), ...added } as never, ev({ type: "approval.resolved", id: "a1", approved: true }));
     expect(gone.approvals).toHaveLength(0);
   });
+
+  it("bumps filesTick only when files may have changed", () => {
+    const t0 = s0().filesTick;
+    const w = reduce(s0(), ev({ type: "agent.tool_call", agent: "ba", tool: "write_file", summary: "ghi docs/PRD.md" }));
+    expect(w.filesTick).toBe(t0 + 1);
+    const r = reduce(s0(), ev({ type: "agent.tool_call", agent: "ba", tool: "list_tasks", summary: "xem task board" }));
+    expect(r.filesTick).toBe(t0);
+    const p = reduce(s0(), ev({ type: "project.phase", phase: "design" }));
+    expect(p.filesTick).toBe(t0 + 1);
+  });
 });

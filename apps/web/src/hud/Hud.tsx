@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ROLE_META, type RoleId } from "@ai-office/shared";
 import { useOffice } from "../store";
 import { sendCommand } from "../net";
+import { Deliverables } from "./Deliverables";
 import { useTime, type TimeMode } from "../scene/env";
 
 const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", borderRadius: 10, padding: 12, font: "13px system-ui", backdropFilter: "blur(6px)" };
@@ -62,6 +63,7 @@ export function Hud() {
             </div>
           </div>
         ))}
+        <Deliverables />
         {list.length > 0 && (
           <div style={{ ...box, pointerEvents: "auto" }}>
             <b>📋 Task board</b>
