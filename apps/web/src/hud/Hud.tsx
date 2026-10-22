@@ -3,6 +3,8 @@ import { ROLE_META, type RoleId } from "@ai-office/shared";
 import { useOffice } from "../store";
 import { sendCommand } from "../net";
 import { Deliverables } from "./Deliverables";
+import { CollapseButton } from "./Collapse";
+import { useUi, type TagKey } from "../ui";
 import { useTime, type TimeMode } from "../scene/env";
 
 const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", borderRadius: 10, padding: 12, font: "13px system-ui", backdropFilter: "blur(6px)" };
@@ -19,14 +21,19 @@ export function Hud() {
     setText("");
   };
   const list = Object.values(tasks);
+  const mainCollapsed = useUi((u) => !!u.collapsed.main), tasksCollapsed = useUi((u) => !!u.collapsed.tasks);
 
   return (
     <div className="hud" style={{ position: "fixed", inset: 0, pointerEvents: "none", display: "flex", justifyContent: "space-between", padding: 12, gap: 12 }}>
-      <div className="hud-left" style={{ ...box, pointerEvents: "auto", width: 340, display: "flex", flexDirection: "column", gap: 8, maxHeight: "calc(100vh - 24px)" }}>
+      <div className="hud-left" style={{ ...box, pointerEvents: "auto", alignSelf: "flex-start", width: 340, display: "flex", flexDirection: "column", gap: 8, maxHeight: "calc(100vh - 24px)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <b>🏢 AI Office</b>
-          <span style={{ color: connected ? "#6ee7a8" : "#f87171" }}>● {connected ? (mock ? "mock" : "live") : "mất kết nối"}</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ color: connected ? "#6ee7a8" : "#f87171" }}>● {connected ? (mock ? "mock" : "live") : "mất kết nối"}</span>
+            <CollapseButton id="main" label="bảng điều khiển" />
+          </span>
         </div>
+        {!mainCollapsed && <>
         <div style={{ display: "flex", gap: 6 }}>
           <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit(); }}
             placeholder={projectId ? "Nhắn COO…" : "Giao dự án mới cho công ty…"}
@@ -41,6 +48,7 @@ export function Hud() {
           </div>
         )}
         <TimeToggle />
+        <TagToggles />
         <div style={{ opacity: 0.7 }}>Tokens: {totalTokens.toLocaleString()}</div>
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
           {[...feed].reverse().map((f) => (
@@ -49,9 +57,10 @@ export function Hud() {
             </div>
           ))}
         </div>
+        </>}
       </div>
 
-      <div className="hud-right" style={{ display: "flex", flexDirection: "column", gap: 12, width: 320, pointerEvents: "none" }}>
+      <div className="hud-right" style={{ display: "flex", flexDirection: "column", gap: 12, width: 320, pointerEvents: "none", alignSelf: "flex-start" }}>
         {approvals.map((a) => (
           <div key={a.id} style={{ ...box, pointerEvents: "auto", border: "1px solid #fbbf24" }}>
             <div style={{ color: "#fbbf24", fontWeight: 700 }}>✅ Cần CEO duyệt — {nm(a.from)}</div>
@@ -66,8 +75,11 @@ export function Hud() {
         <Deliverables />
         {list.length > 0 && (
           <div style={{ ...box, pointerEvents: "auto" }}>
-            <b>📋 Task board</b>
-            {list.map((t) => (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <b>📋 Task board <span style={{ opacity: 0.6, fontWeight: 400 }}>({list.length})</span></b>
+              <CollapseButton id="tasks" label="task board" />
+            </div>
+            {!tasksCollapsed && list.map((t) => (
               <div key={t.id} style={{ marginTop: 4 }}>
                 <span style={{ opacity: 0.6 }}>#{t.id}</span> {t.title} <span style={{ opacity: 0.6 }}>({nm(t.assignee)})</span>
                 <span style={{ float: "right", color: t.status === "done" ? "#6ee7a8" : "#93c5fd" }}>{t.status}</span>
@@ -88,6 +100,21 @@ function TimeToggle() {
       {TIME_OPTS.map(([m, label]) => (
         <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
           style={{ ...btn(mode === m ? "#3b82f6" : "#334155"), flex: 1 }}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+const TAG_OPTS: [TagKey, string][] = [["names", "Tên"], ["bubbles", "Thoại"], ["zones", "Khu vực"]];
+/** Bật/tắt các nhãn thông tin trong cảnh 3D (tên nhân viên, bong bóng thoại, tên khu vực + giai đoạn). */
+function TagToggles() {
+  const tags = useUi((u) => u.tags), toggle = useUi((u) => u.toggleTag);
+  return (
+    <div style={{ display: "flex", gap: 4, alignItems: "center" }} role="group" aria-label="Nhãn thông tin trong cảnh 3D">
+      <span style={{ opacity: 0.7, fontSize: 12, marginRight: 2 }}>Nhãn</span>
+      {TAG_OPTS.map(([k, label]) => (
+        <button key={k} onClick={() => toggle(k)} aria-pressed={tags[k]} title={`${tags[k] ? "Ẩn" : "Hiện"} nhãn ${label.toLowerCase()}`}
+          style={{ ...btn(tags[k] ? "#3b82f6" : "#334155"), flex: 1, opacity: tags[k] ? 1 : 0.75 }}>{tags[k] ? "● " : "○ "}{label}</button>
       ))}
     </div>
   );

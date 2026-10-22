@@ -1,0 +1,31 @@
+import { create } from "zustand";
+
+/** Tuỳ chọn giao diện của CEO: bật/tắt nhãn 3D và thu gọn các khung HUD. Lưu trong localStorage nếu dùng được. */
+export type TagKey = "names" | "bubbles" | "zones";
+interface UiState {
+  tags: Record<TagKey, boolean>;
+  collapsed: Record<string, boolean>;
+  toggleTag(k: TagKey): void;
+  toggleCollapsed(id: string): void;
+}
+
+const KEY = "ai-office-ui-v1";
+const DEFAULTS = { tags: { names: true, bubbles: true, zones: true } as Record<TagKey, boolean>, collapsed: {} as Record<string, boolean> };
+
+function load(): typeof DEFAULTS {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return DEFAULTS;
+    const j = JSON.parse(raw);
+    return { tags: { ...DEFAULTS.tags, ...(j.tags ?? {}) }, collapsed: { ...(j.collapsed ?? {}) } };
+  } catch { return DEFAULTS; }
+}
+function save(s: Pick<UiState, "tags" | "collapsed">) {
+  try { localStorage.setItem(KEY, JSON.stringify({ tags: s.tags, collapsed: s.collapsed })); } catch { /* bỏ qua: vẫn chạy bình thường không lưu */ }
+}
+
+export const useUi = create<UiState>((set, get) => ({
+  ...load(),
+  toggleTag: (k) => { set((s) => ({ tags: { ...s.tags, [k]: !s.tags[k] } })); save(get()); },
+  toggleCollapsed: (id) => { set((s) => ({ collapsed: { ...s.collapsed, [id]: !s.collapsed[id] } })); save(get()); },
+}));

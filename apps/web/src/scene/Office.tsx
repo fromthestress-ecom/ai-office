@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { ROLE_IDS, type RoleId } from "@ai-office/shared";
 import { CEO_ROOM, CHAIR_COLOR, DESKS, DESK_TOP, MEET_ROOM, SERVER_ROOM } from "../layout";
 import { useOffice } from "../store";
+import { useUi } from "../ui";
 import { Character } from "./Character";
 import { Human, type HumanHandle } from "./Human";
 import {
@@ -37,9 +38,10 @@ function Zone({ x, z, w, d, color, label, tex }: { x: number; z: number; w: numb
 const NO_PTR = { pointerEvents: "none" } as const;
 const Z_LOW: [number, number] = [1, 0];
 function Label({ text, p }: { text: string; p: [number, number, number] }) {
+  const show = useUi((s) => s.tags.zones);
   return (
     <Html position={p} center distanceFactor={20} zIndexRange={Z_LOW} style={NO_PTR}>
-      <div style={{ font: "700 11px system-ui", color: "#3d4a5c", whiteSpace: "nowrap", letterSpacing: 1.2, textTransform: "uppercase", opacity: 0.75 }}>{text}</div>
+      <div style={{ font: "700 11px system-ui", color: "#3d4a5c", whiteSpace: "nowrap", letterSpacing: 1.2, textTransform: "uppercase", opacity: 0.75, display: show ? undefined : "none" }}>{text}</div>
     </Html>
   );
 }
@@ -263,9 +265,10 @@ const BANNER_POS: [number, number, number] = [0, 6.2, 0];
 const Z_MID: [number, number] = [5, 0];
 function PhaseBanner() {
   const phase = useOffice((s) => s.phase);
+  const show = useUi((s) => s.tags.zones);
   return (
     <Html position={BANNER_POS} center zIndexRange={Z_MID}>
-      <div style={{ background: "#0b1020cc", color: "#fff", padding: "4px 12px", borderRadius: 20, font: "600 13px system-ui", whiteSpace: "nowrap" }}>Giai đoạn: {phase}</div>
+      <div style={{ background: "#0b1020cc", color: "#fff", padding: "4px 12px", borderRadius: 20, font: "600 13px system-ui", whiteSpace: "nowrap", display: show ? undefined : "none" }}>Giai đoạn: {phase}</div>
     </Html>
   );
 }

@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { ROLE_META, type RoleId } from "@ai-office/shared";
 import { COLORS, LOOKS, POIS, seatOf } from "../layout";
 import { useOffice } from "../store";
+import { useUi } from "../ui";
 import { Human, type HumanHandle, type Pose } from "./Human";
 import { findPath, type P } from "./nav";
 
@@ -81,23 +82,27 @@ export function Character({ id }: { id: RoleId }) {
   });
 
   const a = useOffice((x) => x.agents[id]);
+  const showNames = useUi((x) => x.tags.names), showBubbles = useUi((x) => x.tags.bubbles);
   const meta = ROLE_META[id];
   const bubble = a.bubble && a.bubble.until > Date.now() ? a.bubble.text : undefined;
 
   return (
     <group ref={group} position={[seat.x, 0, seat.z]} rotation-y={seat.face}>
       <Human ref={human} look={look} />
+      {/* Html luôn được giữ mounted (drei+React 19 lỗi removeChild khi gỡ); ẩn nhãn = làm trống nội dung. */}
       <Html position={LABEL_POS} center distanceFactor={14} zIndexRange={Z} style={LABEL_STYLE}>
-        <div style={{ textAlign: "center", font: "600 12px system-ui", whiteSpace: "nowrap" }}>
-          {bubble && (
+        <div style={{ textAlign: "center", font: "600 12px system-ui", whiteSpace: "nowrap", display: showNames || showBubbles ? undefined : "none" }}>
+          {showBubbles && bubble && (
             <div style={{ maxWidth: 220, whiteSpace: "normal", background: "#fff", color: "#111", padding: "4px 8px", borderRadius: 8, marginBottom: 4, boxShadow: "0 2px 8px #0003" }}>
               {bubble}
             </div>
           )}
-          {a.status === "thinking" && !bubble && <div style={{ fontSize: 16 }}>💭</div>}
-          <div style={{ background: "#0b1020cc", color: "#fff", padding: "1px 8px", borderRadius: 10, borderBottom: `2px solid ${COLORS[id]}` }}>
-            {meta.name} · {meta.title.split("/")[0]!.trim()}
-          </div>
+          {showBubbles && a.status === "thinking" && !bubble && <div style={{ fontSize: 16 }}>💭</div>}
+          {showNames && (
+            <div style={{ background: "#0b1020cc", color: "#fff", padding: "1px 8px", borderRadius: 10, borderBottom: `2px solid ${COLORS[id]}` }}>
+              {meta.name} · {meta.title.split("/")[0]!.trim()}
+            </div>
+          )}
         </div>
       </Html>
     </group>

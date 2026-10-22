@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useOffice } from "../store";
+import { useUi } from "../ui";
+import { CollapseButton } from "./Collapse";
 import { fetchFile, fetchFiles, type FileContent, type FileList } from "../api";
 
 const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", borderRadius: 10, padding: 12, font: "13px system-ui", backdropFilter: "blur(6px)" };
@@ -25,6 +27,7 @@ export function Deliverables() {
   const [error, setError] = useState<string>();
   const [view, setView] = useState<View>();
   const [copied, setCopied] = useState(false);
+  const collapsed = useUi((u) => !!u.collapsed.deliverables);
 
   // Làm mới (debounce) khi agent vừa ghi file / chạy lệnh / đổi giai đoạn.
   useEffect(() => {
@@ -58,11 +61,14 @@ export function Deliverables() {
     <div style={{ ...box, pointerEvents: "auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <b>📁 Sản phẩm {count > 0 && <span style={{ opacity: 0.6, fontWeight: 400 }}>({count})</span>}</b>
-        {list?.sample && <span style={{ fontSize: 11, color: "#fbbf24", fontWeight: 700 }}>MẪU</span>}
+        <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {list?.sample && <span style={{ fontSize: 11, color: "#fbbf24", fontWeight: 700 }}>MẪU</span>}
+          <CollapseButton id="deliverables" label="mục Sản phẩm" />
+        </span>
       </div>
-      {error && <div style={{ color: "#f87171", marginTop: 6 }}>Không tải được danh sách file ({error}).</div>}
-      {list?.sample && <div style={{ marginTop: 8 }}><SampleBanner compact /></div>}
-      {list && (
+      {!collapsed && error && <div style={{ color: "#f87171", marginTop: 6 }}>Không tải được danh sách file ({error}).</div>}
+      {!collapsed && list?.sample && <div style={{ marginTop: 8 }}><SampleBanner compact /></div>}
+      {!collapsed && list && (
         <>
           <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "8px 0", fontSize: 11 }}>
             <code style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: 0.8 }} title={list.workspaceDir}>{list.workspaceDir}</code>
