@@ -34,6 +34,6 @@ export const MOCK_SCRIPT: MockStep[] = [
   { phase: "release" }, { think: "devops" }, { tool: ["devops", "write_file", "ghi README.md"] }, { wait: 1000 },
   { idle: "devops" },
   { approve: ["pm", "Duyệt release", "Bản build sẵn sàng. Xem README.md để chạy cục bộ."] },
-  { phase: "done" }, { say: ["coo", "ceo", "Xong! Landing page đã sẵn sàng trong workspaces/."] },
+  { phase: "done" }, { say: ["coo", "ceo", "Kết thúc kịch bản demo. Đây là mô phỏng nên chưa có sản phẩm thật. Với agent thật, file dự án nằm ở workspaces/<mã dự án>/ trên máy chạy server."] },
 ];
 
