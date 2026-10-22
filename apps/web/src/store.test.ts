@@ -10,7 +10,7 @@ describe("reduce", () => {
   it("makes the sender walk to the recipient's desk and show a bubble", () => {
     const patch = reduce(s0(), ev({ type: "agent.message", from: "pm", to: "ba", text: "Viết PRD" }), 1000);
     expect(patch.agents!.pm.status).toBe("talking");
-    expect(patch.agents!.pm.walkTo!.until).toBe(4000);
+    expect(patch.agents!.pm.walkTo!.until).toBe(8000);
     expect(patch.agents!.pm.bubble!.text).toBe("Viết PRD");
   });
 

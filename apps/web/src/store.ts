@@ -1,13 +1,13 @@
 import { create } from "zustand";
 import { ROLE_IDS, type OfficeEvent, type RoleId, type Task, type ProjectPhase } from "@ai-office/shared";
-import { DESKS } from "./layout";
+import { seatOf, visitSpot } from "./layout";
 
 export type Status = "idle" | "thinking" | "typing" | "talking";
 export interface AgentView {
   status: Status;
   statusUntil: number;            // typing/talking tự về thinking/idle sau thời điểm này
   bubble?: { text: string; until: number };
-  walkTo?: { x: number; z: number; until: number };
+  walkTo?: { x: number; z: number; lookX: number; lookZ: number; until: number };
   tokens: number;
 }
 export interface Approval { id: string; projectId: string; from: RoleId; title: string; body: string }
@@ -52,17 +52,18 @@ export function reduce(s: State, e: OfficeEvent, now = Date.now()): Partial<Stat
 
   switch (e.type) {
     case "agent.thinking": patch(e.agent, { status: "thinking" }); break;
-    case "agent.idle": patch(e.agent, { status: "idle", bubble: undefined, walkTo: undefined }); break;
+    case "agent.idle": patch(e.agent, { status: "idle" }); break;
     case "agent.tool_call":
       patch(e.agent, { status: "typing", statusUntil: now + 2500, bubble: { text: `${e.tool}: ${e.summary}`, until: now + 2500 } });
       return { ...base, agents, feed: push(cur.feed, "tool", `${e.agent}: ${e.tool} ${e.summary}`, e.ts) };
     case "agent.message": {
       if (e.from !== "ceo") {
-        const target = e.to === "ceo" ? undefined : DESKS[e.to];
+        // Chỉ đi sang bàn người nhận khi ở gần; ở xa thì chỉ hiện bong bóng thoại.
+        const near = e.to !== "ceo" && Math.hypot(seatOf(e.from).x - seatOf(e.to).x, seatOf(e.from).z - seatOf(e.to).z) < 11;
         patch(e.from, {
           status: "talking", statusUntil: now + 3500,
-          bubble: { text: e.text.slice(0, 120), until: now + 4000 },
-          walkTo: target && { x: target[0] + 1.2, z: target[1] + 1.2, until: now + 3000 },
+          bubble: { text: e.text.slice(0, 120), until: now + 4500 },
+          walkTo: near && e.to !== "ceo" ? { ...visitSpot(e.to), until: now + 7000 } : undefined,
         });
       }
       return { ...base, agents, feed: push(cur.feed, "msg", `${e.from} → ${e.to}: ${e.text}`, e.ts) };

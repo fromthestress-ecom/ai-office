@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ROLE_META, type RoleId } from "@ai-office/shared";
 import { useOffice } from "../store";
 import { sendCommand } from "../net";
+import { useTime, type TimeMode } from "../scene/env";
 
 const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", borderRadius: 10, padding: 12, font: "13px system-ui", backdropFilter: "blur(6px)" };
 const btn = (bg: string): React.CSSProperties => ({ background: bg, color: "#fff", border: 0, borderRadius: 6, padding: "6px 12px", cursor: "pointer", font: "600 12px system-ui" });
@@ -38,6 +39,7 @@ export function Hud() {
             <button style={btn("#b91c1c")} onClick={() => sendCommand({ type: "project.stop", projectId })}>⏹ Dừng</button>
           </div>
         )}
+        <TimeToggle />
         <div style={{ opacity: 0.7 }}>Tokens: {totalTokens.toLocaleString()}</div>
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
           {[...feed].reverse().map((f) => (
@@ -72,6 +74,19 @@ export function Hud() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+const TIME_OPTS: [TimeMode, string][] = [["auto", "Tự động"], ["day", "☀ Ngày"], ["night", "🌙 Đêm"]];
+function TimeToggle() {
+  const { mode, setMode } = useTime();
+  return (
+    <div style={{ display: "flex", gap: 4 }} role="group" aria-label="Thời gian trong ngày">
+      {TIME_OPTS.map(([m, label]) => (
+        <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
+          style={{ ...btn(mode === m ? "#3b82f6" : "#334155"), flex: 1 }}>{label}</button>
+      ))}
     </div>
   );
 }
