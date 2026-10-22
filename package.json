@@ -1,0 +1,14 @@
+{
+  "name": "ai-office",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "server": "pnpm --filter @ai-office/server dev",
+    "cli": "pnpm --filter @ai-office/server cli",
+    "web": "pnpm --filter @ai-office/web dev",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}
