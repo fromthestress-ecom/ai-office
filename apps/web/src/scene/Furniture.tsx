@@ -2,8 +2,8 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
-import type { RoleId } from "@ai-office/shared";
-import { useOffice } from "../store";
+import type { DeskStyle } from "@ai-office/shared";
+import { IDLE, useOffice } from "../store";
 import { bookshelfTex, logoTex, posterTex, rugTex, screenTex, serverTex, whiteboardTex, woodFloor, type ScreenKind } from "./textures";
 import { glowMaterial } from "./env";
 
@@ -53,7 +53,7 @@ export function Chair({ color = "#3b4a66", swivel = 0 }: { color?: string; swive
 }
 
 /** Màn hình: nội dung cuộn và sáng lên theo trạng thái của nhân viên. */
-function Monitor({ kind, p, rotY = 0, id, w = 0.64 }: { kind: ScreenKind; p: V3; rotY?: number; id: RoleId; w?: number }) {
+function Monitor({ kind, p, rotY = 0, id, w = 0.64 }: { kind: ScreenKind; p: V3; rotY?: number; id: string; w?: number }) {
   const tex = useMemo(() => {
     const t = screenTex(kind).clone();
     t.repeat.set(1, 0.25); t.offset.y = Math.random(); t.needsUpdate = true;
@@ -61,7 +61,7 @@ function Monitor({ kind, p, rotY = 0, id, w = 0.64 }: { kind: ScreenKind; p: V3;
   }, [kind]);
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), [tex]);
   useFrame((_, dt) => {
-    const a = useOffice.getState().agents[id];
+    const a = useOffice.getState().agents[id] ?? IDLE;
     const b = a.status === "typing" ? 1 : a.status === "thinking" ? 0.85 : a.status === "talking" ? 0.7 : 0.3;
     mat.color.setScalar(THREE.MathUtils.damp(mat.color.r, b, 6, dt));
     if (a.status === "typing") tex.offset.y = (tex.offset.y + dt * 0.1) % 1;
@@ -80,16 +80,12 @@ function Monitor({ kind, p, rotY = 0, id, w = 0.64 }: { kind: ScreenKind; p: V3;
   );
 }
 
-const MAIN_SCREEN: Record<RoleId, ScreenKind> = {
-  coo: "chart", receptionist: "mail", pm: "kanban", ba: "doc", designer: "design",
-  tech_lead: "code", frontend: "code", backend: "code", qa: "terminal", devops: "terminal",
-};
-const SECOND: Partial<Record<RoleId, ScreenKind>> = { designer: "design", tech_lead: "doc", frontend: "design", backend: "terminal", qa: "code", devops: "chart" };
-
 /** Bàn làm việc: mặt bàn, chân, hộc tủ, 1–2 màn hình, bàn phím, chuột, cốc, sổ tay. Ghế đặt riêng ở phía +Z. */
-export function Desk({ id, top = "#e9dcc6" }: { id: RoleId; top?: string }) {
-  const topMat = useMemo(() => std(top, 0.55), [top]);
-  const second = SECOND[id];
+export function Desk({ id, style }: { id: string; style: DeskStyle }) {
+  const topMat = useMemo(() => std(style.top, 0.55), [style.top]);
+  const [main, second] = style.screens;
+  const props = style.props ?? [];
+  const sketch = props.includes("sketchpad");
   return (
     <group>
       <RoundedBox args={[1.7, 0.045, 0.8]} radius={0.015} smoothness={2} position={[0, 0.74, 0]} material={topMat} castShadow receiveShadow />
@@ -101,7 +97,7 @@ export function Desk({ id, top = "#e9dcc6" }: { id: RoleId; top?: string }) {
           <group key={y}><Box p={[0, y - 0.02, 0.312]} s={[0.4, 0.15, 0.01]} m={M.white} /><Box p={[0, y + 0.03, 0.32]} s={[0.14, 0.012, 0.012]} m={M.steel} /></group>
         ))}
       </group>
-      <Monitor kind={MAIN_SCREEN[id]} p={[second ? -0.28 : 0, 0.765, -0.22]} rotY={second ? 0.12 : 0} id={id} />
+      <Monitor kind={main} p={[second ? -0.28 : 0, 0.765, -0.22]} rotY={second ? 0.12 : 0} id={id} />
       {second && <Monitor kind={second} p={[0.4, 0.765, -0.24]} rotY={-0.18} id={id} w={0.54} />}
       <Box p={[0, 0.77, 0.16]} s={[0.44, 0.016, 0.15]} m={M.dark} />
       <Box p={[0, 0.779, 0.16]} s={[0.4, 0.004, 0.12]} m={M.grey} />
@@ -110,9 +106,9 @@ export function Desk({ id, top = "#e9dcc6" }: { id: RoleId; top?: string }) {
         <Cyl p={[0, 0.05, 0]} r={0.04} h={0.1} m={M.white} seg={14} />
         <mesh position={[0.045, 0.05, 0]} rotation={[0, Math.PI / 2, 0]} material={M.white}><torusGeometry args={[0.025, 0.007, 6, 12, Math.PI]} /></mesh>
       </group>
-      <Box p={[-0.55, 0.77, 0.24]} s={[0.2, 0.018, 0.27]} rot={[0, 0.25, 0]} m={useMemo(() => std(id === "designer" ? "#ff8fb1" : "#35557f", 0.8), [id])} />
-      {id === "designer" && <Box p={[0.62, 0.775, 0.18]} s={[0.26, 0.012, 0.18]} rot={[0, -0.3, 0]} m={M.dark} />}
-      {(id === "ba" || id === "qa" || id === "coo") && <DeskLamp p={[-0.72, 0.765, -0.25]} />}
+      <Box p={[-0.55, 0.77, 0.24]} s={[0.2, 0.018, 0.27]} rot={[0, 0.25, 0]} m={useMemo(() => std(sketch ? "#ff8fb1" : "#35557f", 0.8), [sketch])} />
+      {props.includes("tablet") && <Box p={[0.62, 0.775, 0.18]} s={[0.26, 0.012, 0.18]} rot={[0, -0.3, 0]} m={M.dark} />}
+      {props.includes("lamp") && <DeskLamp p={[-0.72, 0.765, -0.25]} />}
     </group>
   );
 }

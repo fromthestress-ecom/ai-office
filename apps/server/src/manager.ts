@@ -1,40 +1,72 @@
 import { randomBytes } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
-import type { CeoCommand } from "@ai-office/shared";
+import { DEFAULT_INDUSTRY, getTemplate, hasTemplate, type CeoCommand, type Office } from "@ai-office/shared";
 import { Company } from "./company.js";
 import { openDb, type Db } from "./db.js";
 import { runMock } from "./mock.js";
 
-/** Quản lý các dự án đang chạy và định tuyến lệnh của CEO. */
+export type CommandResult = { ok: boolean; projectId?: string; officeId?: string; error?: string };
+
+/** Quản lý văn phòng, các dự án đang chạy và định tuyến lệnh của CEO. */
 export class Manager {
   readonly db: Db;
   readonly projects = new Map<string, Company>();
   private client = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN ? new Anthropic() : undefined;
   readonly mock: boolean;
+  /** Gọi khi danh sách văn phòng thay đổi (để WebSocket phát cho mọi client). */
+  onOfficesChanged?: () => void;
 
   constructor(opts: { forceMock?: boolean; dbFile?: string } = {}) {
     this.db = openDb(opts.dbFile);
     this.mock = opts.forceMock || !this.client;
   }
 
-  async create(brief: string, onReady?: (c: Company) => void): Promise<Company> {
+  createOffice(industry: string, name: string): Office {
+    if (!hasTemplate(industry)) throw new Error(`Ngành nghề không tồn tại: ${industry}`);
+    const office: Office = { id: "o_" + randomBytes(4).toString("hex"), industry, name: name.trim(), createdAt: Date.now() };
+    this.db.insertOffice(office);
+    this.onOfficesChanged?.();
+    return office;
+  }
+
+  /** Văn phòng mặc định cho client cũ/CLI: mới nhất (theo ngành nếu chỉ định), không có thì tạo. */
+  defaultOffice(industry?: string): Office {
+    const offices = this.db.listOffices().filter((o) => !industry || o.industry === industry);
+    return offices[0] ?? this.createOffice(industry ?? DEFAULT_INDUSTRY, getTemplate(industry).name);
+  }
+
+  async create(brief: string, opts: { officeId?: string; onReady?: (c: Company) => void } = {}): Promise<Company> {
+    const office = opts.officeId ? this.db.getOffice(opts.officeId) : this.defaultOffice();
+    if (!office) throw new Error(`Không có văn phòng ${opts.officeId}`);
     const id = "p_" + randomBytes(4).toString("hex");
     const c = new Company({
       projectId: id, brief, db: this.db,
       client: this.mock ? undefined : this.client,
       tokenBudget: Number(process.env.PROJECT_TOKEN_BUDGET ?? 2_000_000),
+      template: getTemplate(office.industry),
+      officeId: office.id,
     });
     this.projects.set(id, c);
-    onReady?.(c); // cho phép gắn listener trước khi phát Event đầu tiên
+    opts.onReady?.(c); // cho phép gắn listener trước khi phát Event đầu tiên
+    // Nhường một nhịp để WebSocket gắn listener cho dự án mới (lệnh tạo được xử lý đồng bộ) trước khi phát Event.
+    await new Promise((r) => setImmediate(r));
     await c.start();
     if (this.mock) c.track(runMock(c, Number(process.env.MOCK_SPEED ?? 1)));
     return c;
   }
 
-  handle(cmd: CeoCommand): { ok: boolean; projectId?: string; error?: string } {
+  handle(cmd: CeoCommand): CommandResult {
+    if (cmd.type === "office.create") {
+      try {
+        return { ok: true, officeId: this.createOffice(cmd.industry, cmd.name).id };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    }
     if (cmd.type === "project.create") {
-      void this.create(cmd.brief);
-      return { ok: true };
+      if (cmd.officeId && !this.db.getOffice(cmd.officeId)) return { ok: false, error: "office not found" };
+      void this.create(cmd.brief, { officeId: cmd.officeId });
+      return { ok: true, officeId: cmd.officeId };
     }
     const c = this.projects.get(cmd.projectId);
     if (!c) return { ok: false, error: "project not found" };

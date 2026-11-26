@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { getTemplate } from "@ai-office/shared";
 import { useOffice } from "../store";
 import { useUi } from "../ui";
 import { CollapseButton } from "./Collapse";
@@ -28,6 +29,8 @@ export function Deliverables() {
   const [view, setView] = useState<View>();
   const [copied, setCopied] = useState(false);
   const collapsed = useUi((u) => !!u.collapsed.deliverables);
+  /** Ngành có sản phẩm là trang web (phần mềm, e-commerce) mới có nút xem trước. */
+  const webProduct = useOffice((s) => getTemplate(s.templateId).workspace.preview);
 
   // Làm mới (debounce) khi agent vừa ghi file / chạy lệnh / đổi giai đoạn.
   useEffect(() => {
@@ -74,11 +77,11 @@ export function Deliverables() {
             <code style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: 0.8 }} title={list.workspaceDir}>{list.workspaceDir}</code>
             {!list.demo && <button style={btn("#475569")} onClick={copy}>{copied ? "Đã chép" : "Chép"}</button>}
           </div>
-          <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+          {(webProduct || canPreview) && <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
             <button style={{ ...btn(canPreview ? "#16a34a" : "#475569"), opacity: canPreview ? 1 : 0.55 }} disabled={!canPreview} onClick={() => setView({ kind: "preview" })}>▶ Xem trang</button>
             {list.previewUrl && <a style={btn("#2563eb")} href={list.previewUrl} target="_blank" rel="noopener noreferrer">Mở preview ↗</a>}
-          </div>
-          {!canPreview && <div style={{ opacity: 0.6, marginBottom: 8 }}>Chưa có index.html để xem trước.</div>}
+          </div>}
+          {webProduct && !canPreview && <div style={{ opacity: 0.6, marginBottom: 8 }}>Chưa có index.html để xem trước.</div>}
           {count === 0 ? (
             <div style={{ opacity: 0.6 }}>Chưa có file nào. File sẽ hiện ra khi nhân viên ghi vào dự án.</div>
           ) : (

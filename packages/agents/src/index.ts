@@ -1,4 +1,4 @@
 export * from "./roles";
 export * from "./runtime";
-export type { OfficeBus } from "./tools";
+export { createToolkit, type OfficeBus, type Toolkit, type ToolkitSpec } from "./tools";
 export { resolveInside, runCommand, SandboxError } from "./tools/sandbox";

@@ -1,33 +1,24 @@
 import { z } from "zod";
 
-export const ROLE_IDS = [
-  "coo", "receptionist", "pm", "ba", "designer",
-  "tech_lead", "frontend", "backend", "qa", "devops",
-] as const;
-export const RoleId = z.enum(ROLE_IDS);
+import { ID_RE } from "./industries";
 
-/** Thông tin hiển thị của nhân viên (dùng chung cho server và 3D). */
-export const ROLE_META: Record<(typeof ROLE_IDS)[number], { name: string; title: string; department: string }> = {
-  coo: { name: "Linh", title: "Chief of Staff / COO", department: "Điều hành" },
-  receptionist: { name: "Mai", title: "Lễ tân / Office Admin", department: "Điều hành" },
-  pm: { name: "Hùng", title: "Project Manager", department: "Delivery" },
-  ba: { name: "Trang", title: "Business Analyst", department: "Delivery" },
-  designer: { name: "Vy", title: "UI/UX Designer", department: "Thiết kế" },
-  tech_lead: { name: "Khoa", title: "Tech Lead / Solution Architect", department: "Kỹ thuật" },
-  frontend: { name: "Nam", title: "Frontend Developer", department: "Kỹ thuật" },
-  backend: { name: "Đức", title: "Backend Developer", department: "Kỹ thuật" },
-  qa: { name: "Thảo", title: "QA Engineer", department: "QA" },
-  devops: { name: "Sơn", title: "DevOps / SRE", department: "Kỹ thuật" },
-};
-export type RoleId = z.infer<typeof RoleId>;
+/**
+ * Id vai trò/giai đoạn là chuỗi; schema chỉ kiểm tra định dạng. Việc id có thuộc ngành của dự án hay không
+ * được kiểm tra ở Company (server) và khi hiển thị (web), dựa trên template ngành nghề.
+ */
+export const AgentId = z.string().regex(ID_RE);
+export const RoleId = AgentId;
+export type RoleId = string;
 
-export const Recipient = z.union([RoleId, z.literal("ceo")]);
-export type Recipient = z.infer<typeof Recipient>;
+/** Người gửi/nhận: id vai trò hoặc "ceo". */
+export const Recipient = AgentId;
+export type Recipient = string;
 
-/** Dự án đi qua các giai đoạn; mỗi cổng (gate) cần CEO duyệt. */
-export const PROJECT_PHASES = ["intake", "spec", "design", "build", "qa", "release", "done"] as const;
-export const ProjectPhase = z.enum(PROJECT_PHASES);
-export type ProjectPhase = z.infer<typeof ProjectPhase>;
+export const ProjectPhase = z.string().regex(ID_RE);
+export type ProjectPhase = string;
+
+/** File đánh dấu workspace chỉ chứa sản phẩm mẫu (do kịch bản mock ghi), không phải do agent tạo. */
+export const SAMPLE_MARKER = ".ai-office-sample";
 
 export const TaskStatus = z.enum(["todo", "doing", "review", "done", "blocked"]);
 export type TaskStatus = z.infer<typeof TaskStatus>;
@@ -60,6 +51,7 @@ export const OfficeEvent = z.discriminatedUnion("type", [
     ...base, type: z.literal("agent.message"), from: Recipient, to: Recipient, text: z.string(),
   }),
   z.object({ ...base, type: z.literal("task.updated"), task: Task }),
+  z.object({ ...base, type: z.literal("project.created"), officeId: z.string(), industry: z.string(), brief: z.string() }),
   z.object({ ...base, type: z.literal("project.phase"), phase: ProjectPhase }),
   z.object({
     ...base, type: z.literal("approval.requested"), id: z.string(),
@@ -79,7 +71,8 @@ export type NewEvent = OfficeEvent extends infer E ? (E extends unknown ? Omit<E
 
 /** Lệnh từ CEO (web HUD / CLI) gửi lên server. */
 export const CeoCommand = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("project.create"), brief: z.string().min(1) }),
+  z.object({ type: z.literal("office.create"), industry: z.string().regex(ID_RE), name: z.string().trim().min(1).max(60) }),
+  z.object({ type: z.literal("project.create"), brief: z.string().min(1), officeId: z.string().optional() }),
   z.object({ type: z.literal("ceo.message"), projectId: z.string(), text: z.string().min(1) }),
   z.object({ type: z.literal("approval.resolve"), projectId: z.string(), id: z.string(), approved: z.boolean(), note: z.string().optional() }),
   z.object({ type: z.literal("project.pause"), projectId: z.string() }),
@@ -88,4 +81,8 @@ export const CeoCommand = z.discriminatedUnion("type", [
 ]);
 export type CeoCommand = z.infer<typeof CeoCommand>;
 
-export * from "./mock-script";
+/** Văn phòng (công ty) của khách hàng: một ngành nghề, nhiều dự án. */
+export interface Office { id: string; industry: string; name: string; createdAt: number }
+export interface ProjectRow { id: string; brief: string; phase: string; createdAt: number; officeId: string }
+
+export * from "./industries";

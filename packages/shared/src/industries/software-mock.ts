@@ -1,16 +1,7 @@
-import type { RoleId, ProjectPhase } from "./index";
+import type { MockStep } from "./types";
 
-/** Kịch bản giả lập (không tốn token) dùng chung cho server mock và demo trong trình duyệt. */
-export type MockStep =
-  | { say: [from: RoleId | "ceo", to: RoleId | "ceo", text: string] }
-  | { tool: [agent: RoleId, tool: string, summary: string] }
-  | { think: RoleId }
-  | { idle: RoleId }
-  | { phase: ProjectPhase }
-  | { approve: [from: RoleId, title: string, body: string] }
-  | { wait: number };
-
-export const MOCK_SCRIPT: MockStep[] = [
+/** Kịch bản mock của công ty phần mềm: landing page tiệm cà phê. */
+export const SCRIPT: MockStep[] = [
   { say: ["ceo", "coo", "Làm landing page cho tiệm cà phê"] },
   { think: "coo" }, { wait: 800 },
   { say: ["coo", "pm", "CEO cần landing page tiệm cà phê. Lập backlog giúp chị."] },
@@ -37,12 +28,8 @@ export const MOCK_SCRIPT: MockStep[] = [
   { phase: "done" }, { say: ["coo", "ceo", "Kết thúc kịch bản demo. Đây là mô phỏng nên chưa có sản phẩm thật. Với agent thật, file dự án nằm ở workspaces/<mã dự án>/ trên máy chạy server."] },
 ];
 
-
-/** File đánh dấu workspace chỉ chứa sản phẩm mẫu (do kịch bản mock ghi), không phải do agent tạo. */
-export const SAMPLE_MARKER = ".ai-office-sample";
-
 /** Sản phẩm mẫu: server mock ghi ra workspace thật, demo trong trình duyệt giữ trong bộ nhớ. Khoá = đường dẫn tương đối. */
-export const MOCK_FILES: Record<string, string> = {
+export const FILES: Record<string, string> = {
   "docs/PRD.md": `# PRD: Landing page tiệm cà phê
 
 ## Mục tiêu

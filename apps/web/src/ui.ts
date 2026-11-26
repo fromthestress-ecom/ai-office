@@ -29,3 +29,11 @@ export const useUi = create<UiState>((set, get) => ({
   toggleTag: (k) => { set((s) => ({ tags: { ...s.tags, [k]: !s.tags[k] } })); save(get()); },
   toggleCollapsed: (id) => { set((s) => ({ collapsed: { ...s.collapsed, [id]: !s.collapsed[id] } })); save(get()); },
 }));
+
+/** Trạng thái màn chọn ngành: đang mở (tạo văn phòng mới) và ngành đang xem trước phía sau. */
+interface OnboardingState { open: boolean; preview?: string; setOpen(open: boolean): void; setPreview(id?: string): void }
+export const useOnboarding = create<OnboardingState>((set) => ({
+  open: false,
+  setOpen: (open) => set({ open, preview: undefined }),
+  setPreview: (preview) => set({ preview }),
+}));

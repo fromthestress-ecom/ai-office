@@ -1,3 +1,4 @@
+import type { ScreenKind } from "@ai-office/shared";
 import * as THREE from "three";
 
 /** Texture sinh bằng canvas (không tải file ngoài). Mỗi texture được cache theo khoá. */
@@ -135,7 +136,7 @@ export const roofTex = () => make("roof", 128, 128, (g, w, h) => {
   g.fillStyle = "#6e7378"; g.fillRect(0, 0, w, h); speckle(g, w, h, 1500, 0.2, 0.25, 8);
 });
 
-export type ScreenKind = "code" | "design" | "doc" | "kanban" | "terminal" | "chart" | "mail";
+export type { ScreenKind } from "@ai-office/shared";
 /** Nội dung màn hình dài 256×640 — cuộn bằng offset khi nhân viên đang gõ. */
 export const screenTex = (kind: ScreenKind) => make("screen-" + kind, 256, 640, (g, w, h) => {
   const r = rng(kind.length * 31 + 5);

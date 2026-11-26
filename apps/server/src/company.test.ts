@@ -3,7 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import { describe, expect, it, beforeAll } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
-import type { OfficeEvent } from "@ai-office/shared";
+import { coreDepartments, type IndustryTemplate, type OfficeEvent } from "@ai-office/shared";
 
 const { Company } = await import("./company.js");
 const { openDb } = await import("./db.js");
@@ -68,5 +68,47 @@ describe("Company (agent loop with fake Claude)", () => {
     await c.whenIdle();
     expect(events.some((e) => e.type === "system" && /ngân sách/.test(e.text))).toBe(true);
     expect(events.filter((e) => e.type === "usage").length).toBeLessThan(6);
+  });
+
+  it("runs a custom industry template: entry role, phases and workspace options come from the template", async () => {
+    const [exec] = coreDepartments();
+    const tiny: IndustryTemplate = {
+      id: "tiny", name: "Tiny", tagline: "", icon: "🧪", preamble: "Bạn làm ở studio nhỏ.",
+      departments: [
+        { id: "studio", name: "Studio", color: "#fff", roles: [
+          { ...exec.roles[0]!, id: "lead", name: "Lan", title: "Lead", tools: ["send_message", "create_task", "set_phase", "request_approval", "write_file"] },
+          { ...exec.roles[0]!, id: "writer", name: "Bình", title: "Writer", tools: ["send_message", "write_file", "run_command"] },
+          { ...exec.roles[1]!, id: "helper", name: "Chi", title: "Helper", tools: ["send_message"] },
+        ] },
+      ],
+      phases: [{ id: "brief", label: "Brief" }, { id: "draft", label: "Nháp", gate: "Duyệt nháp" }, { id: "done", label: "Xong" }],
+      entryRole: "lead", phaseOwner: "lead",
+      workspace: { git: false, commands: false, preview: false }, facilities: {}, sampleBriefs: [],
+      mock: { script: [], files: {} },
+    };
+    const client = fakeClient({
+      Lan: [
+        () => turn([use("a", "set_phase", { phase: "qa" })], "tool_use"),      // phase lạ → bị từ chối
+        () => turn([use("b", "set_phase", { phase: "draft" })], "tool_use"),
+        () => turn([use("c", "create_task", { title: "Viết", assignee: "ba" })], "tool_use"), // vai trò lạ
+        () => turn([use("d", "send_message", { to: "writer", text: "Viết bản nháp" })], "tool_use"),
+      ],
+      "Bình": [() => turn([use("e", "run_command", { command: "ls" })], "tool_use")],     // không có trong công ty này
+    });
+    const c = new Company({ projectId: "c_" + Date.now(), brief: "bài blog", db, client, tokenBudget: 1_000_000, template: tiny, officeId: "o_test" });
+    const events: OfficeEvent[] = [];
+    c.on("event", (e) => events.push(e));
+    await c.start();
+    await c.whenIdle();
+
+    expect(events[0]).toMatchObject({ type: "project.created", officeId: "o_test", industry: "tiny" });
+    expect(events.find((e) => e.type === "project.phase")).toMatchObject({ phase: "brief" });
+    expect(events.find((e) => e.type === "agent.message")).toMatchObject({ from: "ceo", to: "lead" });
+    expect(events.filter((e) => e.type === "project.phase").map((e) => e.type === "project.phase" && e.phase)).toEqual(["brief", "draft"]);
+    expect(events.some((e) => e.type === "task.updated")).toBe(false);
+    expect(events.some((e) => e.type === "agent.tool_call" && e.tool === "run_command")).toBe(false);
+    expect(events.some((e) => e.type === "agent.message" && e.from === "lead" && e.to === "writer")).toBe(true);
+    expect(c.phase).toBe("draft");
+    expect(fs.existsSync(path.join(c.workspaceDir, ".git"))).toBe(false);
   });
 });

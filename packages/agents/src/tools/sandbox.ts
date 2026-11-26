@@ -26,7 +26,7 @@ export function resolveInside(root: string, rel: string): string {
   return target;
 }
 
-const ALLOWED_BINARIES = new Set(["node", "npm", "pnpm", "npx", "git", "ls", "cat", "python3", "tsc", "vite"]);
+export const ALLOWED_BINARIES = new Set(["node", "npm", "pnpm", "npx", "git", "ls", "cat", "python3", "tsc", "vite"]);
 
 export interface RunResult { code: number | null; stdout: string; stderr: string; timedOut: boolean }
 

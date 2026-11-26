@@ -6,6 +6,8 @@ import { demoCommand, startDemo } from "./demo";
 export const DEMO = import.meta.env.VITE_DEMO === "1" || new URLSearchParams(location.search).has("demo");
 
 let ws: WebSocket | undefined;
+/** Văn phòng vừa yêu cầu tạo: chuyển sang khi server xác nhận. */
+let pendingOffice = false;
 
 /** Kết nối WebSocket, tự nối lại; Event được kiểm tra bằng schema chung trước khi vào store. */
 export function connect() {
@@ -21,17 +23,38 @@ export function connect() {
     ws.onclose = () => { useOffice.getState().setConnected(false); setTimeout(open, 1500); };
     ws.onmessage = (m) => {
       const d = JSON.parse(m.data as string);
-      if (d.kind === "hello") useOffice.getState().setConnected(true, d.mock);
-      else if (d.kind === "event") {
+      const st = useOffice.getState();
+      if (d.kind === "hello") {
+        st.setConnected(true, d.mock);
+        st.setOffices(d.offices ?? [], d.projects ?? []);
+      } else if (d.kind === "offices") st.setOffices(d.offices ?? []);
+      else if (d.kind === "ack") {
+        if (pendingOffice && d.officeId && d.ok) { pendingOffice = false; st.selectOffice(d.officeId); }
+      } else if (d.kind === "event") {
         const p = OfficeEvent.safeParse(d.event);
-        if (p.success) useOffice.getState().apply(p.data);
+        if (p.success) st.apply(p.data);
       }
     };
   };
   open();
 }
 
+/** Khi chọn văn phòng: tải lại dự án đang chạy gần nhất của văn phòng đó (thẻ duyệt đang chờ, task, giai đoạn…). */
+async function loadLatestProject(officeId: string) {
+  try {
+    const projects = (await (await fetch(`/api/offices/${encodeURIComponent(officeId)}/projects`)).json()) as { id: string; live?: boolean }[];
+    const latest = projects.find((p) => p.live);
+    if (!latest || useOffice.getState().officeId !== officeId || useOffice.getState().projectId) return;
+    const events = (await (await fetch(`/api/projects/${encodeURIComponent(latest.id)}/events`)).json()) as unknown[];
+    const parsed = events.map((e) => OfficeEvent.safeParse(e)).flatMap((p) => (p.success ? [p.data] : []));
+    const st = useOffice.getState();
+    if (st.officeId === officeId && !st.projectId) st.replay(parsed);
+  } catch { /* không tải được lịch sử: văn phòng vẫn hiển thị trống */ }
+}
+if (!DEMO) useOffice.subscribe((s, prev) => { if (s.officeId && s.officeId !== prev.officeId) void loadLatestProject(s.officeId); });
+
 export const sendCommand = (c: CeoCommand) => {
   if (DEMO) return demoCommand(c);
+  if (c.type === "office.create") pendingOffice = true;
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(c));
 };
