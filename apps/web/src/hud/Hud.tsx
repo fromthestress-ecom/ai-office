@@ -1,25 +1,28 @@
 import { useState } from "react";
-import { ROLE_META, type RoleId } from "@ai-office/shared";
+import { displayName, getTemplate, roleOf } from "@ai-office/shared";
 import { useOffice } from "../store";
 import { sendCommand } from "../net";
 import { Deliverables } from "./Deliverables";
 import { CollapseButton } from "./Collapse";
-import { useUi, type TagKey } from "../ui";
+import { useOnboarding, useUi, type TagKey } from "../ui";
 import { useTime, type TimeMode } from "../scene/env";
 
 const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", borderRadius: 10, padding: 12, font: "13px system-ui", backdropFilter: "blur(6px)" };
 const btn = (bg: string): React.CSSProperties => ({ background: bg, color: "#fff", border: 0, borderRadius: 6, padding: "6px 12px", cursor: "pointer", font: "600 12px system-ui" });
-const nm = (r: string) => (r === "ceo" ? "CEO" : ROLE_META[r as RoleId]?.name ?? r);
 
 export function Hud() {
-  const { connected, mock, projectId, approvals, feed, tasks, totalTokens } = useOffice();
+  const { connected, mock, projectId, approvals, feed, tasks, totalTokens, offices, officeId, templateId } = useOffice();
+  const template = getTemplate(templateId);
+  const office = offices.find((o) => o.id === officeId);
+  const nm = (r: string) => displayName(template, r);
+  const entry = roleOf(template, template.entryRole);
   const [text, setText] = useState("");
-  const submit = () => {
-    const t = text.trim();
-    if (!t) return;
-    sendCommand(projectId ? { type: "ceo.message", projectId, text: t } : { type: "project.create", brief: t });
+  const send = (t: string) => {
+    if (!t || !officeId) return;
+    sendCommand(projectId ? { type: "ceo.message", projectId, text: t } : { type: "project.create", brief: t, officeId });
     setText("");
   };
+  const submit = () => send(text.trim());
   const list = Object.values(tasks);
   const mainCollapsed = useUi((u) => !!u.collapsed.main), tasksCollapsed = useUi((u) => !!u.collapsed.tasks);
 
@@ -27,19 +30,28 @@ export function Hud() {
     <div className="hud" style={{ position: "fixed", inset: 0, pointerEvents: "none", display: "flex", justifyContent: "space-between", padding: 12, gap: 12 }}>
       <div className="hud-left" style={{ ...box, pointerEvents: "auto", alignSelf: "flex-start", width: 340, display: "flex", flexDirection: "column", gap: 8, maxHeight: "calc(100vh - 24px)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <b>🏢 AI Office</b>
+          <b>{template.icon} AI Office</b>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ color: connected ? "#6ee7a8" : "#f87171" }}>● {connected ? (mock ? "mock" : "live") : "mất kết nối"}</span>
             <CollapseButton id="main" label="bảng điều khiển" />
           </span>
         </div>
         {!mainCollapsed && <>
+        <OfficeSwitcher />
         <div style={{ display: "flex", gap: 6 }}>
           <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit(); }}
-            placeholder={projectId ? "Nhắn COO…" : "Giao dự án mới cho công ty…"}
+            placeholder={projectId ? `Nhắn ${entry?.name ?? "điều hành"}…` : `Giao dự án mới cho ${office?.name ?? "công ty"}…`}
             style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #334", background: "#151b2e", color: "#fff" }} />
           <button style={btn("#3b82f6")} onClick={submit}>Gửi</button>
         </div>
+        {!projectId && officeId && (
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }} aria-label="Gợi ý dự án">
+            {template.sampleBriefs.map((b) => (
+              <button key={b} onClick={() => send(b)}
+                style={{ background: "#1e293b", color: "#cbd5e1", border: "1px solid #334155", borderRadius: 14, padding: "3px 9px", cursor: "pointer", font: "12px system-ui" }}>{b}</button>
+            ))}
+          </div>
+        )}
         {projectId && (
           <div style={{ display: "flex", gap: 6 }}>
             <button style={btn("#64748b")} onClick={() => sendCommand({ type: "project.pause", projectId })}>⏸ Tạm dừng</button>
@@ -53,7 +65,9 @@ export function Hud() {
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
           {[...feed].reverse().map((f) => (
             <div key={f.key} style={{ opacity: f.kind === "tool" ? 0.6 : 1, borderLeft: `3px solid ${f.kind === "msg" ? "#60a5fa" : f.kind === "phase" ? "#fbbf24" : f.kind === "sys" ? "#f87171" : "#475569"}`, paddingLeft: 6 }}>
-              {f.text.replace(/^(\w+) →/, (_, a) => nm(a) + " →").replace(/→ (\w+):/, (_, b) => "→ " + nm(b) + ":")}
+              {f.kind === "tool"
+                ? f.text.replace(/^(\w+):/, (_, a) => nm(a) + ":")
+                : f.text.replace(/^(\w+) →/, (_, a) => nm(a) + " →").replace(/→ (\w+):/, (_, b) => "→ " + nm(b) + ":")}
             </div>
           ))}
         </div>
@@ -116,6 +130,22 @@ function TagToggles() {
         <button key={k} onClick={() => toggle(k)} aria-pressed={tags[k]} title={`${tags[k] ? "Ẩn" : "Hiện"} nhãn ${label.toLowerCase()}`}
           style={{ ...btn(tags[k] ? "#3b82f6" : "#334155"), flex: 1, opacity: tags[k] ? 1 : 0.75 }}>{tags[k] ? "● " : "○ "}{label}</button>
       ))}
+    </div>
+  );
+}
+
+/** Chọn văn phòng đang xem, hoặc mở màn chọn ngành để tạo văn phòng mới. */
+function OfficeSwitcher() {
+  const offices = useOffice((s) => s.offices), officeId = useOffice((s) => s.officeId);
+  const selectOffice = useOffice((s) => s.selectOffice), openOnboarding = useOnboarding((s) => s.setOpen);
+  if (!offices.length) return null;
+  return (
+    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+      <select aria-label="Văn phòng" value={officeId ?? ""} onChange={(e) => (e.target.value === "+" ? openOnboarding(true) : selectOffice(e.target.value))}
+        style={{ flex: 1, minWidth: 0, padding: 6, borderRadius: 6, border: "1px solid #334", background: "#151b2e", color: "#fff", font: "13px system-ui" }}>
+        {offices.map((o) => <option key={o.id} value={o.id}>{getTemplate(o.industry).icon} {o.name} · {getTemplate(o.industry).name}</option>)}
+        <option value="+">＋ Văn phòng mới…</option>
+      </select>
     </div>
   );
 }

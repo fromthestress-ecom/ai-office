@@ -1,11 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { RoleId } from "@ai-office/shared";
-import { ROLES, systemPrompt, type RoleDef } from "./roles";
-import { executeTool, toolDefinitions, type OfficeBus } from "./tools";
+import type { IndustryTemplate } from "@ai-office/shared";
+import { systemPrompt, type RoleDef } from "./roles";
+import type { OfficeBus, Toolkit } from "./tools";
 
 export interface RuntimeHooks {
-  thinking(agent: RoleId): void;
-  usage(agent: RoleId, u: { input: number; output: number }): void;
+  thinking(agent: string): void;
+  usage(agent: string, u: { input: number; output: number }): void;
   /** true => dừng ngay (pause/stop/hết ngân sách). */
   shouldHalt(): boolean;
 }
@@ -20,18 +20,21 @@ export class AgentRuntime {
   private system: string;
 
   constructor(
-    roleId: RoleId,
+    role: RoleDef,
+    team: RoleDef[],
+    template: IndustryTemplate,
+    private toolkit: Toolkit,
     private client: Anthropic,
     private bus: OfficeBus,
     private hooks: RuntimeHooks,
   ) {
-    this.role = ROLES[roleId];
-    this.system = systemPrompt(this.role, Object.values(ROLES).filter((r) => r.id !== roleId));
+    this.role = role;
+    this.system = systemPrompt(role, team.filter((r) => r.id !== role.id), template);
   }
 
   async wake(inbox: string[]): Promise<void> {
     this.history.push({ role: "user", content: inbox.join("\n\n") });
-    const tools = toolDefinitions(this.role.tools);
+    const tools = this.toolkit.definitions(this.role.tools);
 
     for (let step = 0; step < MAX_STEPS_PER_WAKE; step++) {
       if (this.hooks.shouldHalt()) return;
@@ -62,7 +65,7 @@ export class AgentRuntime {
 
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const u of uses) {
-        const r = await executeTool(u.name, u.input, { agent: this.role.id, bus: this.bus, allowed: this.role.tools });
+        const r = await this.toolkit.execute(u.name, u.input, { agent: this.role.id, bus: this.bus, allowed: this.role.tools });
         results.push({ type: "tool_result", tool_use_id: u.id, content: r.content, is_error: r.isError || undefined });
       }
       this.history.push({ role: "user", content: results });

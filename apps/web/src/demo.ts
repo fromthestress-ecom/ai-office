@@ -1,7 +1,7 @@
-import { MOCK_FILES, MOCK_SCRIPT, type CeoCommand, type OfficeEvent, type NewEvent } from "@ai-office/shared";
+import { getTemplate, hasTemplate, type CeoCommand, type NewEvent, type Office, type OfficeEvent } from "@ai-office/shared";
 import { useOffice } from "./store";
 
-/** Demo chạy hoàn toàn trong trình duyệt: phát lại kịch bản mock qua đúng đường Event như server. */
+/** Demo chạy hoàn toàn trong trình duyệt: phát lại kịch bản mock của ngành qua đúng đường Event như server. */
 let run = 0;                       // tăng mỗi lần bắt đầu dự án mới để huỷ kịch bản cũ
 let paused = false;
 const approvals = new Map<string, () => void>();
@@ -14,26 +14,63 @@ export const demoProjectId = () => projectId;
 const emit = (e: NewEvent) => useOffice.getState().apply({ ...e, ts: Date.now(), projectId } as OfficeEvent);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function startDemo(brief = "Làm landing page cho tiệm cà phê") {
+// Văn phòng của demo lưu trong localStorage của trình duyệt.
+const KEY = "ai-office.demoOffices";
+function loadOffices(): Office[] {
+  try { return (JSON.parse(localStorage.getItem(KEY) ?? "[]") as Office[]).filter((o) => hasTemplate(o.industry)); } catch { return []; }
+}
+function saveOffices(list: Office[]) { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* bỏ qua */ } }
+
+function createOffice(industry: string, name: string): Office {
+  const office: Office = { id: `o_demo${Date.now().toString(16).slice(-6)}`, industry, name: name.trim(), createdAt: Date.now() };
+  const list = [office, ...loadOffices()];
+  saveOffices(list);
+  useOffice.getState().setOffices(list);
+  useOffice.getState().selectOffice(office.id);
+  return office;
+}
+
+/** Khởi động demo: nạp văn phòng đã lưu; ?industry=<id> tạo sẵn văn phòng ngành đó (bỏ qua màn chọn ngành). */
+export function startDemo() {
+  const st = useOffice.getState();
+  const industry = new URLSearchParams(location.search).get("industry");
+  const list = loadOffices();
+  if (industry && hasTemplate(industry)) {
+    const existing = list.find((o) => o.industry === industry);
+    st.setOffices(list);
+    if (existing) st.selectOffice(existing.id);
+    else createOffice(industry, getTemplate(industry).name);
+  } else st.setOffices(list);
+  const office = useOffice.getState().officeId;
+  if (office && new URLSearchParams(location.search).has("autoplay")) startProject(getTemplate(useOffice.getState().templateId).sampleBriefs[0] ?? "");
+}
+
+function startProject(brief: string) {
+  const st = useOffice.getState();
+  if (!st.officeId) return;
   const me = ++run;
   paused = false;
   approvals.clear();
   demoFiles.clear();
   projectId = `demo_${me}`;
-  void play(me, brief);
+  void play(me, st.officeId, st.templateId, brief);
 }
 
-async function play(me: number, brief: string) {
+async function play(me: number, officeId: string, templateId: string, brief: string) {
+  const t = getTemplate(templateId);
+  emit({ type: "project.created", officeId, industry: t.id, brief });
+  emit({ type: "project.phase", phase: t.phases[0]!.id });
   let first = true;
-  for (const s of MOCK_SCRIPT) {
+  for (const s of t.mock.script) {
     while (paused && me === run) await sleep(200);
     if (me !== run) return;
     if ("say" in s) {
-      emit({ type: "agent.message", from: s.say[0], to: s.say[1], text: first ? brief : s.say[2] });
+      emit({ type: "agent.message", from: s.say[0], to: s.say[1], text: first && s.say[0] === "ceo" ? brief : s.say[2] });
       first = false;
     } else if ("tool" in s) {
       const rel = s.tool[1] === "write_file" ? s.tool[2].replace(/^ghi /, "") : undefined;
-      if (rel && MOCK_FILES[rel] !== undefined) demoFiles.set(rel, { text: MOCK_FILES[rel], mtime: Date.now() });
+      const text = rel !== undefined ? t.mock.files[rel] : undefined;
+      if (rel && text !== undefined) demoFiles.set(rel, { text, mtime: Date.now() });
       emit({ type: "agent.tool_call", agent: s.tool[0], tool: s.tool[1], summary: s.tool[2] });
     }
     else if ("think" in s) emit({ type: "agent.thinking", agent: s.think });
@@ -51,11 +88,15 @@ async function play(me: number, brief: string) {
 
 export function demoCommand(c: CeoCommand) {
   switch (c.type) {
-    case "project.create": startDemo(c.brief); break;
-    case "ceo.message":
-      emit({ type: "agent.message", from: "ceo", to: "coo", text: c.text });
-      setTimeout(() => emit({ type: "agent.message", from: "coo", to: "ceo", text: "Linh đã ghi nhận. (Đây là bản demo nên chưa có agent thật trả lời.)" }), 900);
+    case "office.create": if (hasTemplate(c.industry)) createOffice(c.industry, c.name); break;
+    case "project.create": startProject(c.brief); break;
+    case "ceo.message": {
+      const t = getTemplate(useOffice.getState().templateId);
+      const entry = t.departments.flatMap((d) => d.roles).find((r) => r.id === t.entryRole);
+      emit({ type: "agent.message", from: "ceo", to: t.entryRole, text: c.text });
+      setTimeout(() => emit({ type: "agent.message", from: t.entryRole, to: "ceo", text: `${entry?.name ?? "Mình"} đã ghi nhận. (Đây là bản demo nên chưa có agent thật trả lời.)` }), 900);
       break;
+    }
     case "approval.resolve": {
       const done = approvals.get(c.id);
       if (!done) break;
