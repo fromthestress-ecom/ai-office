@@ -40,7 +40,7 @@ Cấu hình trong `.env` (thiếu thì chạy **mô phỏng**: không đăng th�
 | `OPENAI_API_KEY` | Tạo ảnh nền. `OPENAI_IMAGE_MODEL` (mặc định `gpt-image-1`), `OPENAI_IMAGE_QUALITY` (`medium`), `PROJECT_IMAGE_BUDGET` (20 ảnh/dự án) |
 | `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` | Page và **Page access token** (quyền `pages_manage_posts`, `pages_read_engagement`, `pages_show_list`; người tạo token có quyền tạo nội dung trên Page). `FB_GRAPH_VERSION` mặc định `v27.0` |
 
-Lấy token để demo trên Page của bạn: tạo app ở developers.facebook.com → Graph API Explorer → chọn app, thêm 3 quyền trên → *Get Page Access Token* → chọn Page; đổi sang token dài hạn (Access Token Debugger → *Extend*). Token chỉ nằm trong `.env`, không đi vào prompt, log, DB hay trình duyệt. Facebook chỉ cho hẹn giờ từ 10 phút đến 30 ngày; giờ gần hơn 10 phút thì đăng ngay.
+Lấy token để demo trên Page của bạn: tạo app ở developers.facebook.com → Graph API Explorer → chọn app, thêm 3 quyền trên → *Get Page Access Token* → chọn Page; đổi sang token dài hạn (Access Token Debugger → *Extend*). Sau đó chạy `pnpm fb:setup <page_id>` và dán token dài hạn (nhập ẩn): lệnh tự lấy **Page token** (không hết hạn) của page đó, kiểm tra quyền và ghi `FB_PAGE_ID` + `FB_PAGE_ACCESS_TOKEN` vào `.env` (quyền 600). Token chỉ nằm trong `.env`, không đi vào prompt, log, DB hay trình duyệt. Facebook chỉ cho hẹn giờ từ 10 phút đến 30 ngày; giờ gần hơn 10 phút thì đăng ngay.
 
 ## Chạy
 
