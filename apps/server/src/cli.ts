@@ -27,6 +27,7 @@ const onEvent = async (e: OfficeEvent) => {
     case "task.updated": console.log(`📋 #${e.task.id} [${e.task.status}] ${e.task.title} (${e.task.assignee})`); break;
     case "project.phase": console.log(`🚩 giai đoạn: ${phaseLabel(company.template, e.phase)} (${e.phase})`); break;
     case "usage": if (e.totalTokens % 5 < 1) console.log(`   tokens: ${e.totalTokens}`); break;
+    case "post.updated": console.log(`📰 bài #${e.post.id} [${e.post.status}] ${e.post.title}${e.post.notes.at(-1) ? ` — ${e.post.notes.at(-1)!.text.slice(0, 120)}` : ""}`); break;
     case "system": console.log(`⚙️  [${e.level}] ${e.text}`); break;
     case "approval.requested": {
       console.log(`\n✅ CẦN DUYỆT (${name(e.from)}): ${e.title}\n${e.body}\n`);

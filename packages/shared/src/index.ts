@@ -35,6 +35,44 @@ export const Task = z.object({
 export type Task = z.infer<typeof Task>;
 
 /**
+ * Bài đăng mạng xã hội (Fanpage). Trạng thái do server kiểm soát (máy trạng thái), agent chỉ gọi tool chuyển bước:
+ * content_review → design → final_review → ready → awaiting_ceo → scheduled/published; bị trả lại → revise_content/revise_design.
+ */
+export const PostStatus = z.enum([
+  "content_review", "revise_content", "design", "revise_design", "final_review", "ready",
+  "awaiting_ceo", "scheduled", "published", "failed",
+]);
+export type PostStatus = z.infer<typeof PostStatus>;
+export const PostImage = z.object({ path: z.string(), w: z.number().int(), h: z.number().int() });
+export type PostImage = z.infer<typeof PostImage>;
+export const PostNote = z.object({
+  by: Recipient, ts: z.number(), text: z.string(),
+  kind: z.enum(["submit", "approve", "reject", "ceo_reject", "ceo_approve", "info", "error"]),
+});
+export type PostNote = z.infer<typeof PostNote>;
+export const Post = z.object({
+  id: z.number().int(),
+  projectId: z.string(),
+  officeId: z.string(),
+  status: PostStatus,
+  title: z.string(),
+  caption: z.string(),
+  hashtags: z.array(z.string()),
+  layout: z.string(),
+  imageBriefs: z.array(z.string()),
+  images: z.array(PostImage),
+  /** Epoch ms. */
+  scheduledAt: z.number().optional(),
+  timeReason: z.string().optional(),
+  fbPostId: z.string().optional(),
+  /** Không có cấu hình Facebook: đăng/hẹn giờ chỉ là mô phỏng. */
+  simulated: z.boolean().optional(),
+  notes: z.array(PostNote),
+  updatedAt: z.number(),
+});
+export type Post = z.infer<typeof Post>;
+
+/**
  * Event là hợp đồng duy nhất giữa "bộ não" (server) và "hình hài" (3D).
  * Mọi thứ hiển thị trong văn phòng đều suy ra từ luồng Event này.
  */
@@ -56,7 +94,10 @@ export const OfficeEvent = z.discriminatedUnion("type", [
   z.object({
     ...base, type: z.literal("approval.requested"), id: z.string(),
     from: RoleId, title: z.string(), body: z.string(),
+    /** Duyệt một bài đăng: web hiện bản xem trước của bài. */
+    postId: z.number().int().optional(),
   }),
+  z.object({ ...base, type: z.literal("post.updated"), post: Post }),
   z.object({ ...base, type: z.literal("approval.resolved"), id: z.string(), approved: z.boolean(), note: z.string().optional() }),
   z.object({
     ...base, type: z.literal("usage"), agent: RoleId,

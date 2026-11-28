@@ -1,14 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import fs from "node:fs";
-import type { Office, OfficeEvent, ProjectRow, Task } from "@ai-office/shared";
+import type { Office, OfficeEvent, Post, ProjectRow, Task } from "@ai-office/shared";
 
 export const ROOT = path.resolve(import.meta.dirname, "../../..");
 
 /** Văn phòng chứa các dự án tạo trước khi có khái niệm văn phòng (đều là công ty phần mềm). */
 export const LEGACY_OFFICE = "o_legacy";
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /** Nâng cấp schema theo PRAGMA user_version. Chạy lại nhiều lần không đổi gì. */
 function migrate(db: DatabaseSync) {
@@ -22,14 +22,23 @@ function migrate(db: DatabaseSync) {
   if (version >= SCHEMA_VERSION) return;
   db.exec("BEGIN");
   try {
-    // v1: văn phòng theo ngành nghề; dự án thuộc một văn phòng.
-    db.exec("CREATE TABLE IF NOT EXISTS offices (id TEXT PRIMARY KEY, industry TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL)");
-    const cols = db.prepare("PRAGMA table_info(projects)").all() as { name: string }[];
-    if (!cols.some((c) => c.name === "office_id")) db.exec("ALTER TABLE projects ADD COLUMN office_id TEXT");
-    const orphans = (db.prepare("SELECT COUNT(*) AS n FROM projects WHERE office_id IS NULL").get() as { n: number }).n;
-    if (orphans > 0) {
-      db.prepare("INSERT OR IGNORE INTO offices VALUES (?, 'software', 'Công ty phần mềm', ?)").run(LEGACY_OFFICE, Date.now());
-      db.prepare("UPDATE projects SET office_id=? WHERE office_id IS NULL").run(LEGACY_OFFICE);
+    if (version < 1) {
+      // v1: văn phòng theo ngành nghề; dự án thuộc một văn phòng.
+      db.exec("CREATE TABLE IF NOT EXISTS offices (id TEXT PRIMARY KEY, industry TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL)");
+      const cols = db.prepare("PRAGMA table_info(projects)").all() as { name: string }[];
+      if (!cols.some((c) => c.name === "office_id")) db.exec("ALTER TABLE projects ADD COLUMN office_id TEXT");
+      const orphans = (db.prepare("SELECT COUNT(*) AS n FROM projects WHERE office_id IS NULL").get() as { n: number }).n;
+      if (orphans > 0) {
+        db.prepare("INSERT OR IGNORE INTO offices VALUES (?, 'software', 'Công ty phần mềm', ?)").run(LEGACY_OFFICE, Date.now());
+        db.prepare("UPDATE projects SET office_id=? WHERE office_id IS NULL").run(LEGACY_OFFICE);
+      }
+    }
+    if (version < 2) {
+      // v2: bài đăng Fanpage (trạng thái + giờ đăng tách cột để tra lịch sử theo văn phòng).
+      db.exec(`CREATE TABLE IF NOT EXISTS posts (
+        project_id TEXT NOT NULL, id INTEGER NOT NULL, office_id TEXT NOT NULL, status TEXT NOT NULL,
+        scheduled_at INTEGER, json TEXT NOT NULL, PRIMARY KEY (project_id, id));
+        CREATE INDEX IF NOT EXISTS posts_office ON posts(office_id, scheduled_at);`);
     }
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec("COMMIT");
@@ -64,6 +73,14 @@ export function openDb(file = process.env.AI_OFFICE_DB ?? path.join(ROOT, "ai-of
     events: (projectId: string, limit = 2000) =>
       (db.prepare("SELECT json FROM events WHERE project_id=? ORDER BY id DESC LIMIT ?").all(projectId, limit) as { json: string }[])
         .reverse().map((r) => JSON.parse(r.json) as OfficeEvent),
+    savePost: (p: Post) =>
+      db.prepare("INSERT OR REPLACE INTO posts VALUES (?, ?, ?, ?, ?, ?)").run(p.projectId, p.id, p.officeId, p.status, p.scheduledAt ?? null, JSON.stringify(p)),
+    posts: (projectId: string) =>
+      (db.prepare("SELECT json FROM posts WHERE project_id=? ORDER BY id").all(projectId) as { json: string }[]).map((r) => JSON.parse(r.json) as Post),
+    /** Bài đã đăng/hẹn giờ của một văn phòng (mọi dự án), mới nhất trước. */
+    officePosts: (officeId: string, limit = 200) =>
+      (db.prepare("SELECT json FROM posts WHERE office_id=? AND status IN ('scheduled','published') ORDER BY scheduled_at DESC LIMIT ?").all(officeId, limit) as { json: string }[])
+        .map((r) => JSON.parse(r.json) as Post),
     close: () => db.close(),
   };
 }
@@ -72,5 +89,13 @@ export type Db = ReturnType<typeof openDb>;
 export function workspacePath(projectId: string) {
   const dir = path.join(process.env.AI_OFFICE_WORKSPACES ?? path.join(ROOT, "workspaces"), projectId);
   fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Thư mục tài sản của văn phòng: BRAND.md (hồ sơ thương hiệu) + assets/ (ảnh khách gửi). */
+export function officeDir(officeId: string) {
+  if (!/^o_[0-9a-z_]{1,32}$/.test(officeId)) throw new Error(`invalid office id: ${officeId}`);
+  const dir = path.join(process.env.AI_OFFICE_WORKSPACES ?? path.join(ROOT, "workspaces"), "_offices", officeId);
+  fs.mkdirSync(path.join(dir, "assets"), { recursive: true });
   return dir;
 }

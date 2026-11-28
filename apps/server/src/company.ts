@@ -7,7 +7,10 @@ import {
 import {
   getTemplate, type IndustryTemplate, type NewEvent, type OfficeEvent, type Task, type TaskStatus,
 } from "@ai-office/shared";
-import { LEGACY_OFFICE, workspacePath, type Db } from "./db.js";
+import { LEGACY_OFFICE, officeDir, workspacePath, type Db } from "./db.js";
+import { Media, type MediaOptions } from "./media.js";
+import { PostBoard } from "./posts.js";
+import type { FacebookPublisher } from "./facebook.js";
 
 export interface CompanyOptions {
   projectId: string;
@@ -18,6 +21,8 @@ export interface CompanyOptions {
   /** Ngành nghề của văn phòng; mặc định công ty phần mềm. */
   template?: IndustryTemplate;
   officeId?: string;
+  /** Đội Fanpage: kết nối Facebook (thiếu ⇒ mô phỏng) và OpenAI tạo ảnh (thiếu ⇒ không tạo ảnh AI). */
+  social?: { publisher?: FacebookPublisher; openai?: MediaOptions["openai"]; imageBudget?: number };
 }
 
 /** Một dự án đang chạy: hộp thư, task board, cổng duyệt của CEO, ngân sách và điều phối agent. */
@@ -45,6 +50,9 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
   private stopped = false;
   private idleWaiters: Array<() => void> = [];
   private external = 0;
+  /** Chỉ có khi ngành có đội Fanpage (template.social). */
+  readonly posts?: PostBoard;
+  readonly media?: Media;
 
   constructor(o: CompanyOptions) {
     super();
@@ -58,7 +66,21 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
     this.officeId = o.officeId ?? LEGACY_OFFICE;
     this.phase = this.template.phases[0]!.id;
     this.roles = new Map(resolveRoles(this.template).map((r) => [r.id, r]));
-    this.toolkit = createToolkit({ roleIds: [...this.roles.keys()], phases: this.template.phases, commands: this.template.workspace.commands });
+    this.toolkit = createToolkit({ roleIds: [...this.roles.keys()], phases: this.template.phases, commands: this.template.workspace.commands, social: !!this.template.social });
+    const social = this.template.social;
+    if (social) {
+      this.media = new Media({
+        workspaceDir: this.workspaceDir, officeDir: officeDir(this.officeId),
+        imageBudget: o.social?.imageBudget ?? 20, openai: o.social?.openai,
+      });
+      this.posts = new PostBoard({
+        projectId: this.projectId, officeId: this.officeId, db: this.db, media: this.media, publisher: o.social?.publisher,
+        roles: { writer: social.writer, designer: social.designer, moderator: social.moderator },
+        emit: (e) => this.emitEvent(e),
+        send: (f, t, x) => this.sendMessage(f, t, x),
+        requestApproval: (from, title, body, postId) => this.requestApproval(from, title, body, postId),
+      });
+    }
   }
 
   private nameOf(id: string) { return id === "ceo" ? "CEO" : `${this.roles.get(id)?.name ?? id} (${id})`; }
@@ -166,15 +188,7 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
         this.emitEvent({ type: "task.updated", task });
         return task;
       },
-      requestApproval: (from, title, body) => {
-        if (this.stopped) return Promise.resolve({ approved: false, note: "Dự án đã dừng." });
-        const id = `ap_${Date.now().toString(36)}_${this.approvals.size}`;
-        // Đăng ký resolver TRƯỚC khi phát Event: listener có thể duyệt ngay đồng bộ.
-        return new Promise((resolve) => {
-          this.approvals.set(id, resolve);
-          this.emitEvent({ type: "approval.requested", id, from, title, body });
-        });
-      },
+      requestApproval: (from, title, body) => this.requestApproval(from, title, body),
       setPhase: (_by, phase) => {
         if (!this.template.phases.some((p) => p.id === phase)) throw new Error(`Giai đoạn không hợp lệ: ${phase}`);
         this.phase = phase;
@@ -182,7 +196,20 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
         this.emitEvent({ type: "project.phase", phase });
       },
       toolCalled: (agent, tool, summary) => this.emitEvent({ type: "agent.tool_call", agent, tool, summary }),
+      posts: this.posts,
+      media: this.media,
     };
+  }
+
+  private approvalSeq = 0;
+  requestApproval(from: string, title: string, body: string, postId?: number): Promise<{ approved: boolean; note?: string }> {
+    if (this.stopped) return Promise.resolve({ approved: false, note: "Dự án đã dừng." });
+    const id = `ap_${Date.now().toString(36)}_${this.approvalSeq++}`;
+    // Đăng ký resolver TRƯỚC khi phát Event: listener có thể duyệt ngay đồng bộ.
+    return new Promise((resolve) => {
+      this.approvals.set(id, resolve);
+      this.emitEvent({ type: "approval.requested", id, from, title, body, ...(postId !== undefined ? { postId } : {}) });
+    });
   }
 
   private agent(id: string): AgentRuntime {

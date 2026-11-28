@@ -84,6 +84,6 @@ describe("offices & industries", () => {
     const u = reduce(s, at("p_m", { type: "usage", agent: "ghost", inputTokens: 1, outputTokens: 1, totalTokens: 2 }));
     expect(u.totalTokens).toBe(2);
     const ph = reduce(s, at("p_m", { type: "project.phase", phase: "strategy" }));
-    expect(ph.feed!.at(-1)!.text).toBe("Giai đoạn: Chiến lược");
+    expect(ph.feed!.at(-1)!.text).toBe("Giai đoạn: Kế hoạch nội dung");
   });
 });

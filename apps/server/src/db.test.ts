@@ -31,3 +31,20 @@ describe("db migration", () => {
     db.close();
   });
 });
+
+describe("db migration v2", () => {
+  it("adds the posts table to a v1 database", () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mig2-")), "v1.sqlite");
+    const v1 = new DatabaseSync(file);
+    v1.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, brief TEXT NOT NULL, phase TEXT NOT NULL, created_at INTEGER NOT NULL, office_id TEXT)");
+    v1.exec("CREATE TABLE offices (id TEXT PRIMARY KEY, industry TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    v1.exec("PRAGMA user_version = 1");
+    v1.close();
+    const db = openDb(file);
+    const post = { id: 1, projectId: "p_1", officeId: "o_a", status: "scheduled" as const, title: "t", caption: "c", hashtags: [], layout: "single_square", imageBriefs: ["x"], images: [], notes: [], updatedAt: 1, scheduledAt: 5 };
+    db.savePost(post);
+    expect(db.posts("p_1")).toEqual([post]);
+    expect(db.officePosts("o_a")).toHaveLength(1);
+    db.close();
+  });
+});

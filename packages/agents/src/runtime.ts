@@ -69,7 +69,19 @@ export class AgentRuntime {
         results.push({ type: "tool_result", tool_use_id: u.id, content: r.content, is_error: r.isError || undefined });
       }
       this.history.push({ role: "user", content: results });
+      this.dropOldImages();
       this.trimIfHuge();
+    }
+  }
+
+  /** Ảnh (view_image) rất nặng: chỉ giữ ảnh trong 4 lượt gần nhất, ảnh cũ hơn thay bằng dòng chữ. */
+  private dropOldImages() {
+    for (const m of this.history.slice(0, -4)) {
+      if (m.role !== "user" || typeof m.content === "string") continue;
+      for (const b of m.content) {
+        if (b.type !== "tool_result" || !Array.isArray(b.content)) continue;
+        b.content = b.content.map((c) => (c.type === "image" ? { type: "text" as const, text: "[ảnh đã xem ở lượt trước]" } : c));
+      }
     }
   }
 

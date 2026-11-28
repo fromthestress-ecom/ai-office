@@ -1,4 +1,4 @@
-import { roleList, type IndustryTemplate, type RoleTemplate, type ToolName } from "@ai-office/shared";
+import { roleList, skillText, SOCIAL_TOOLS, type IndustryTemplate, type RoleTemplate, type ToolName } from "@ai-office/shared";
 
 export type { ToolName };
 
@@ -33,10 +33,12 @@ export function resolveRoles(t: IndustryTemplate): RoleDef[] {
     const extra: string[] = [];
     if (r.tools.includes("set_phase")) extra.push(workflowLine(t));
     if (r.deliverables?.length) extra.push(`Bàn giao: ${r.deliverables.join(", ")}.`);
+    for (const k of r.skills ?? []) extra.push(skillText(k));
+    const allowed = r.tools.filter((x) => (t.workspace.commands || x !== "run_command") && (t.social || !SOCIAL_TOOLS.includes(x)));
     return {
       id: r.id, name: r.name, title: r.title, department: r.department,
       model: modelFor(r.tier), effort: r.effort,
-      tools: t.workspace.commands ? r.tools : r.tools.filter((x) => x !== "run_command"),
+      tools: allowed,
       persona: [r.persona, ...extra].join("\n"),
     };
   });

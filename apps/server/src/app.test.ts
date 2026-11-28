@@ -115,3 +115,43 @@ describe("offices", () => {
     expect(mgr.handle({ type: "project.create", brief: "x", officeId: "o_missing" }).ok).toBe(false);
   });
 });
+
+describe("fanpage assets", () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  it("stores the brand profile and customer photos with safe names", async () => {
+    const office = mgr.createOffice("marketing", "Tiệm bánh Mây");
+    const url = `/api/offices/${office.id}`;
+    expect((await app.inject(`${url}/brand`)).json()).toEqual({ text: "" });
+    expect((await app.inject({ method: "PUT", url: `${url}/brand`, payload: { text: "Giọng thân thiện" } })).statusCode).toBe(200);
+    expect((await app.inject(`${url}/brand`)).json().text).toBe("Giọng thân thiện");
+
+    const up = await app.inject({ method: "POST", url: `${url}/assets`, payload: { name: "Bánh xoài ngon!.PNG", data: `data:image/png;base64,${PNG}` } });
+    expect(up.statusCode).toBe(201);
+    expect(up.json().name).toBe("Banh-xoai-ngon.png");
+    expect((await app.inject(`${url}/assets`)).json()).toEqual([{ name: "Banh-xoai-ngon.png", size: expect.any(Number) }]);
+    const img = await app.inject(`${url}/assets/Banh-xoai-ngon.png`);
+    expect(img.headers["content-type"]).toBe("image/png");
+
+    const fake = await app.inject({ method: "POST", url: `${url}/assets`, payload: { name: "x.png", data: Buffer.from("<script>").toString("base64") } });
+    expect(fake.statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: `${url}/assets`, payload: { name: "x.svg", data: PNG } })).statusCode).toBe(400);
+    expect((await app.inject(`${url}/assets/..%2F..%2Ft.sqlite`)).statusCode).toBe(404);
+    expect((await app.inject({ method: "DELETE", url: `${url}/assets/Banh-xoai-ngon.png` })).statusCode).toBe(200);
+    expect((await app.inject("/api/offices/o_nope/brand")).statusCode).toBe(404);
+  });
+
+  it("serves only images from a project workspace", async () => {
+    const ws = path.join(process.env.AI_OFFICE_WORKSPACES!, ID);
+    fs.mkdirSync(path.join(ws, "posts/1"), { recursive: true });
+    fs.writeFileSync(path.join(ws, "posts/1/1.png"), Buffer.from(PNG, "base64"));
+    const r = await app.inject(`/api/projects/${ID}/image?path=posts/1/1.png`);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers["content-type"]).toBe("image/png");
+    expect((await app.inject(`/api/projects/${ID}/image?path=docs/PRD.md`)).statusCode).toBe(404);
+    expect((await app.inject(`/api/projects/${ID}/image?path=../../t.sqlite`)).statusCode).toBe(404);
+  });
+
+  it("reports integrations without secrets", async () => {
+    expect((await app.inject("/api/health")).json().integrations).toEqual({ facebook: false, openai: false });
+  });
+});

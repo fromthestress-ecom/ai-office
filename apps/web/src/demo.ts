@@ -1,15 +1,61 @@
-import { getTemplate, hasTemplate, type CeoCommand, type NewEvent, type Office, type OfficeEvent } from "@ai-office/shared";
+import { getTemplate, hasTemplate, type CeoCommand, type MockImage, type MockPost, type NewEvent, type Office, type OfficeEvent, type Post } from "@ai-office/shared";
 import { useOffice } from "./store";
 
 /** Demo chạy hoàn toàn trong trình duyệt: phát lại kịch bản mock của ngành qua đúng đường Event như server. */
 let run = 0;                       // tăng mỗi lần bắt đầu dự án mới để huỷ kịch bản cũ
 let paused = false;
-const approvals = new Map<string, () => void>();
+const approvals = new Map<string, (d?: { approved: boolean; note?: string }) => void>();
 let projectId = "demo_0";
 
 /** Sản phẩm mẫu của demo (trong bộ nhớ): đường dẫn → nội dung + thời điểm ghi. */
 export const demoFiles = new Map<string, { text: string; mtime: number }>();
 export const demoProjectId = () => projectId;
+/** Ảnh mẫu của demo: đường dẫn → data URL (SVG vẽ gradient + chữ). */
+export const demoImages = new Map<string, string>();
+const demoPosts = new Map<number, Post>();
+
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** Ảnh mẫu dạng SVG (tương đương ảnh server vẽ bằng canvas trong chế độ mock). */
+export function mockImageSvg(m: MockImage): string {
+  const size = Math.round(Math.min(m.w, m.h) * 0.09);
+  const words = m.text.split(" "), lines: string[] = [];
+  const max = Math.max(6, Math.floor((m.w * 0.8) / (size * 0.55)));
+  for (const w of words) { const last = lines.at(-1); if (last !== undefined && (last + " " + w).length <= max) lines[lines.length - 1] = last + " " + w; else lines.push(w); }
+  const y0 = m.h * 0.45 - ((lines.length - 1) * size * 1.25) / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${m.w}" height="${m.h}" viewBox="0 0 ${m.w} ${m.h}">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${m.bg[0]}"/><stop offset="1" stop-color="${m.bg[1]}"/></linearGradient></defs>` +
+    `<rect width="100%" height="100%" fill="url(#g)"/>` +
+    lines.map((l, i) => `<text x="50%" y="${y0 + i * size * 1.25}" text-anchor="middle" dominant-baseline="middle" font-family="'Be Vietnam Pro',system-ui,sans-serif" font-weight="700" font-size="${size}" fill="#fff">${esc(l)}</text>`).join("") +
+    `</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** "+Nd HH:mm" → giờ cụ thể (giờ Việt Nam) tính từ hôm nay. */
+function relativeVn(spec: string): number {
+  const m = /^\+(\d+)d (\d{2}):(\d{2})$/.exec(spec);
+  const vn = new Date(Date.now() + 7 * 3600_000);
+  if (!m) return Date.now() + 86_400_000;
+  return Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() + Number(m[1]), Number(m[2]), Number(m[3])) - 7 * 3600_000;
+}
+
+function demoPost(m: MockPost): Post {
+  const cur = demoPosts.get(m.id);
+  const p: Post = cur ? structuredClone(cur) : {
+    id: m.id, projectId, officeId: useOffice.getState().officeId ?? "", status: "content_review",
+    title: "", caption: "", hashtags: [], layout: "single_portrait", imageBriefs: [], images: [], notes: [], updatedAt: Date.now(),
+  };
+  for (const k of ["title", "caption", "hashtags", "layout", "imageBriefs", "timeReason"] as const) if (m[k] !== undefined) (p as Record<string, unknown>)[k] = m[k];
+  if (m.images) {
+    for (const im of m.images) demoImages.set(im.path, mockImageSvg(im));
+    p.images = m.images.map(({ path, w, h }) => ({ path, w, h }));
+  }
+  if (m.scheduledAt) p.scheduledAt = relativeVn(m.scheduledAt);
+  p.status = m.status as Post["status"];
+  p.updatedAt = Date.now();
+  if (m.note) p.notes.push({ by: m.by, ts: p.updatedAt, text: m.note, kind: m.status.startsWith("revise") ? "reject" : "approve" });
+  demoPosts.set(p.id, p);
+  return p;
+}
 
 const emit = (e: NewEvent) => useOffice.getState().apply({ ...e, ts: Date.now(), projectId } as OfficeEvent);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +98,8 @@ function startProject(brief: string) {
   paused = false;
   approvals.clear();
   demoFiles.clear();
+  demoImages.clear();
+  demoPosts.clear();
   projectId = `demo_${me}`;
   void play(me, st.officeId, st.templateId, brief);
 }
@@ -79,11 +127,35 @@ async function play(me: number, officeId: string, templateId: string, brief: str
     else if ("approve" in s) {
       const id = `ap_${me}_${approvals.size}_${Date.now()}`;
       emit({ type: "approval.requested", id, from: s.approve[0], title: s.approve[1], body: s.approve[2] });
-      await new Promise<void>((resolve) => approvals.set(id, resolve));
+      await new Promise<void>((resolve) => approvals.set(id, () => resolve()));
       if (me !== run) return;
+    } else if ("post" in s) {
+      const p = demoPost(s.post);
+      emit({ type: "post.updated", post: p });
+      if (p.status === "awaiting_ceo") void askCeo(me, p);
     } else await sleep(s.wait);
     if (!("wait" in s)) await sleep(450);
   }
+}
+
+/** Thẻ duyệt bài của CEO trong demo: duyệt → hẹn giờ mô phỏng; từ chối → quay về kiểm duyệt vòng 2. */
+async function askCeo(me: number, p: Post) {
+  const id = `ap_${me}_post${p.id}_${Date.now()}`;
+  let decision: { approved: boolean; note?: string } = { approved: false };
+  emit({ type: "approval.requested", id, from: "social", title: `Duyệt bài #${p.id}: ${p.title}`, body: `${p.timeReason ?? ""}\n\n${p.caption}`, postId: p.id });
+  await new Promise<void>((resolve) => approvals.set(id, (d?: { approved: boolean; note?: string }) => { if (d) decision = d; resolve(); }));
+  if (me !== run) return;
+  const cur = structuredClone(demoPosts.get(p.id)!);
+  cur.updatedAt = Date.now();
+  if (decision.approved) {
+    cur.status = "scheduled"; cur.simulated = true;
+    cur.notes.push({ by: "ceo", ts: cur.updatedAt, kind: "ceo_approve", text: decision.note || "CEO duyệt." });
+  } else {
+    cur.status = "final_review";
+    cur.notes.push({ by: "ceo", ts: cur.updatedAt, kind: "ceo_reject", text: decision.note || "CEO từ chối." });
+  }
+  demoPosts.set(cur.id, cur);
+  emit({ type: "post.updated", post: cur });
 }
 
 export function demoCommand(c: CeoCommand) {
@@ -102,7 +174,7 @@ export function demoCommand(c: CeoCommand) {
       if (!done) break;
       approvals.delete(c.id);
       emit({ type: "approval.resolved", id: c.id, approved: c.approved, note: c.note });
-      done();
+      done({ approved: c.approved, note: c.note });
       break;
     }
     case "project.pause": paused = true; emit({ type: "system", level: "info", text: "Đã tạm dừng." }); break;

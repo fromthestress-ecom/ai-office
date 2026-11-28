@@ -60,3 +60,46 @@ describe("resolveRoles / systemPrompt", () => {
     expect(prompt).toContain("chỉ Linh (coo), Hùng (pm) được hỏi CEO");
   });
 });
+
+describe("fanpage tools", () => {
+  const social = createToolkit({ roleIds: ["copywriter", "designer", "social"], phases, commands: false, social: true });
+  const names = ["submit_post", "view_image", "compose_image", "schedule_post"] as const;
+
+  it("exist only when the industry has a social team", () => {
+    expect(kit.definitions([...names])).toEqual([]);
+    const defs = social.definitions([...names]);
+    expect(defs.map((d) => d.name)).toEqual([...names]);
+    expect((defs[0]!.input_schema.properties as any).layout.enum).toContain("single_portrait");
+  });
+
+  it("checks image brief count against the layout and returns images as blocks", async () => {
+    const { bus } = fakeBus();
+    const submitted: unknown[] = [];
+    bus.posts = { submit: (_b: string, p: unknown) => { submitted.push(p); return { id: 7 } as never; } } as never;
+    bus.media = { view: async () => ({ data: "AAAA", mediaType: "image/jpeg", w: 1080, h: 1350 }) } as never;
+    const ctx = { agent: "copywriter", bus, allowed: [...names] as any };
+    const bad = await social.execute("submit_post", { title: "t", caption: "c", layout: "four_square", image_briefs: ["a"] }, ctx);
+    expect(bad).toMatchObject({ isError: true });
+    expect(String(bad.content)).toContain("đúng 4");
+    const ok = await social.execute("submit_post", { title: "t", caption: "c", layout: "single_portrait", image_briefs: ["a"] }, ctx);
+    expect(ok).toEqual({ content: "Đã gửi bài #7 cho kiểm duyệt.", isError: false });
+    expect(submitted[0]).toMatchObject({ layout: "single_portrait", imageBriefs: ["a"], hashtags: [] });
+    const v = await social.execute("view_image", { path: "posts/1/1.png" }, ctx);
+    expect(v.content).toEqual([
+      { type: "text", text: "posts/1/1.png: 1080×1350px" },
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+    ]);
+  });
+
+  it("puts skills into the prompts of the fanpage roles", () => {
+    const t = getTemplate("marketing");
+    const roles = resolveRoles(t);
+    const chi = roles.find((r) => r.id === "social")!;
+    expect(chi.persona).toContain("1080×1350");
+    expect(chi.persona).toContain("Asia/Ho_Chi_Minh");
+    expect(roles.find((r) => r.id === "copywriter")!.persona).not.toContain("Asia/Ho_Chi_Minh");
+    expect(chi.tools).toContain("schedule_post");
+    // Ngành không có social: tool bài đăng bị lọc khỏi vai trò.
+    expect(resolveRoles(getTemplate("software")).every((r) => !r.tools.includes("submit_post"))).toBe(true);
+  });
+});

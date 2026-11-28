@@ -4,6 +4,7 @@ import { DEFAULT_INDUSTRY, getTemplate, hasTemplate, type CeoCommand, type Offic
 import { Company } from "./company.js";
 import { openDb, type Db } from "./db.js";
 import { runMock } from "./mock.js";
+import { FacebookPublisher, facebookFromEnv } from "./facebook.js";
 
 export type CommandResult = { ok: boolean; projectId?: string; officeId?: string; error?: string };
 
@@ -16,9 +17,22 @@ export class Manager {
   /** Gọi khi danh sách văn phòng thay đổi (để WebSocket phát cho mọi client). */
   onOfficesChanged?: () => void;
 
+  /** Kết nối đội Fanpage, đọc từ .env (không bao giờ gửi token ra client). */
+  readonly integrations = {
+    facebook: facebookFromEnv(),
+    openai: process.env.OPENAI_API_KEY
+      ? { apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_IMAGE_MODEL || "gpt-image-1", quality: process.env.OPENAI_IMAGE_QUALITY || "medium" }
+      : undefined,
+  };
+
   constructor(opts: { forceMock?: boolean; dbFile?: string } = {}) {
     this.db = openDb(opts.dbFile);
     this.mock = opts.forceMock || !this.client;
+  }
+
+  /** Trạng thái kết nối để hiển thị (không chứa bí mật). */
+  integrationStatus() {
+    return { facebook: !!this.integrations.facebook && !this.mock, openai: !!this.integrations.openai && !this.mock };
   }
 
   createOffice(industry: string, name: string): Office {
@@ -45,6 +59,12 @@ export class Manager {
       tokenBudget: Number(process.env.PROJECT_TOKEN_BUDGET ?? 2_000_000),
       template: getTemplate(office.industry),
       officeId: office.id,
+      // Chế độ mock không bao giờ đăng thật hay gọi OpenAI.
+      social: this.mock ? undefined : {
+        publisher: this.integrations.facebook && new FacebookPublisher(this.integrations.facebook),
+        openai: this.integrations.openai,
+        imageBudget: Number(process.env.PROJECT_IMAGE_BUDGET ?? 20),
+      },
     });
     this.projects.set(id, c);
     opts.onReady?.(c); // cho phép gắn listener trước khi phát Event đầu tiên
