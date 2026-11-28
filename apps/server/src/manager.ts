@@ -14,6 +14,8 @@ export class Manager {
   readonly projects = new Map<string, Company>();
   private client = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN ? new Anthropic() : undefined;
   readonly mock: boolean;
+  /** Điều khiển ngoài: vai trò do agent bên ngoài (Claude Code) điều khiển qua HTTP, không gọi Claude API. */
+  readonly external: boolean;
   /** Gọi khi danh sách văn phòng thay đổi (để WebSocket phát cho mọi client). */
   onOfficesChanged?: () => void;
 
@@ -25,9 +27,11 @@ export class Manager {
       : undefined,
   };
 
-  constructor(opts: { forceMock?: boolean; dbFile?: string } = {}) {
+  constructor(opts: { forceMock?: boolean; external?: boolean; dbFile?: string } = {}) {
     this.db = openDb(opts.dbFile);
-    this.mock = opts.forceMock || !this.client;
+    this.external = !!opts.external && !opts.forceMock;
+    if (this.external) this.client = undefined;
+    this.mock = !this.external && (opts.forceMock || !this.client);
   }
 
   /** Trạng thái kết nối để hiển thị (không chứa bí mật). */
@@ -55,7 +59,8 @@ export class Manager {
     const id = "p_" + randomBytes(4).toString("hex");
     const c = new Company({
       projectId: id, brief, db: this.db,
-      client: this.mock ? undefined : this.client,
+      client: this.mock || this.external ? undefined : this.client,
+      external: this.external,
       tokenBudget: Number(process.env.PROJECT_TOKEN_BUDGET ?? 2_000_000),
       template: getTemplate(office.industry),
       officeId: office.id,
