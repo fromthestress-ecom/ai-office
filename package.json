@@ -9,6 +9,7 @@
     "cli": "pnpm --filter @ai-office/server cli",
     "web": "pnpm --filter @ai-office/web dev",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "fb:setup": "pnpm --filter @ai-office/server fb:setup"
   }
 }
