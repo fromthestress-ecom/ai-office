@@ -31,6 +31,12 @@ export function connect() {
       } else if (d.kind === "offices") st.setOffices(d.offices ?? []);
       else if (d.kind === "ack") {
         if (pendingOffice && d.officeId && d.ok) { pendingOffice = false; st.selectOffice(d.officeId); }
+        // Dự án đang xem không còn chạy (vd. server vừa khởi động lại): về trạng thái giao dự án mới và báo CEO.
+        if (!d.ok && d.error === "project not found" && st.officeId) {
+          st.selectOffice(st.officeId);
+          const text = "[warn] Dự án cũ không còn chạy (server đã khởi động lại). Tin nhắn chưa được gửi — hãy giao lại dự án.";
+          useOffice.setState((s) => ({ feed: [...s.feed, { key: -Date.now(), ts: Date.now(), text, kind: "sys" as const }] }));
+        }
       } else if (d.kind === "event") {
         const p = OfficeEvent.safeParse(d.event);
         if (p.success) st.apply(p.data);

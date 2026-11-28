@@ -155,3 +155,40 @@ describe("fanpage assets", () => {
     expect((await app.inject("/api/health")).json().integrations).toEqual({ facebook: false, openai: false });
   });
 });
+
+describe("external driver", () => {
+  it("lets an outside agent read a role's inbox and act as that role", async () => {
+    const extBase = fs.mkdtempSync(path.join(os.tmpdir(), "ext-"));
+    const ext = new Manager({ external: true, dbFile: path.join(extBase, "e.sqlite") });
+    expect(ext.mock).toBe(false);
+    const extApp = await buildApp(ext, { logger: false });
+    const office = ext.createOffice("marketing", "Agency X");
+    const c = await ext.create("1 bài thử", { officeId: office.id });
+    const url = `/api/projects/${c.projectId}`;
+    expect((await extApp.inject(`${url}/driver`)).json().pending).toEqual({ coo: 1 });
+    const inbox = (await extApp.inject(`${url}/agents/coo/inbox`)).json();
+    expect(inbox.messages[0]).toContain("1 bài thử");
+    expect((await extApp.inject(`${url}/agents/coo/inbox`)).json().messages).toEqual([]);
+
+    const sent = await extApp.inject({ method: "POST", url: `${url}/agents/coo/act`, payload: { tool: "send_message", input: { to: "pm", text: "Lên 1 bài" } } });
+    expect(sent.json()).toEqual({ done: true, content: "Đã gửi.", isError: false });
+    expect((await extApp.inject(`${url}/agents/pm/inbox`)).json().messages[0]).toContain("Lên 1 bài");
+
+    // Đúng quyền của vai trò: COO không có submit_post.
+    const denied = await extApp.inject({ method: "POST", url: `${url}/agents/coo/act`, payload: { tool: "submit_post", input: {} } });
+    expect(denied.json().isError).toBe(true);
+    const post = await extApp.inject({ method: "POST", url: `${url}/agents/copywriter/act`, payload: { tool: "submit_post", input: { title: "T", caption: "C", layout: "single_square", image_briefs: ["a"] } } });
+    expect(post.json().content).toContain("#1");
+    expect((await extApp.inject(`${url}/driver`)).json().posts).toEqual([{ id: 1, title: "T", status: "content_review", layout: "single_square" }]);
+
+    // Tool chờ CEO: trả pending, kết quả vào hộp thư sau khi CEO duyệt.
+    const ask = await extApp.inject({ method: "POST", url: `${url}/agents/pm/act`, payload: { tool: "request_approval", input: { title: "Duyệt", body: "x" } } });
+    expect(ask.json()).toEqual({ done: false });
+    c.resolveApproval(c.pendingApprovals[0]!, true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await extApp.inject(`${url}/agents/pm/inbox`)).json().messages.at(-1)).toContain("CEO đã DUYỆT");
+
+    expect((await app.inject(`${url}/driver`)).statusCode).toBe(404); // server thường không mở API này
+    await extApp.close(); ext.db.close();
+  });
+});

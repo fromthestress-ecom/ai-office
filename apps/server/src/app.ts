@@ -121,6 +121,31 @@ export async function buildApp(mgr: Manager, opts: { logger?: boolean } = {}) {
     return { ok: true };
   });
 
+  // ---- Điều khiển ngoài: agent bên ngoài đọc hộp thư và hành động thay vai trò (chỉ khi server chạy --external) ----
+  const externalProject = (id: string, reply: FastifyReply) => {
+    if (!mgr.external) { reply.code(404).send({ error: "server không chạy --external" }); return; }
+    const c = mgr.projects.get(id);
+    if (!c) { reply.code(404).send({ error: "project not live" }); return; }
+    return c;
+  };
+  app.get<{ Params: { id: string } }>("/api/projects/:id/driver", async (req, reply) => {
+    const c = externalProject(req.params.id, reply);
+    if (!c) return;
+    return { phase: c.phase, pending: c.pendingInbox(), approvals: c.pendingApprovals, posts: c.posts?.list().map(({ id, title, status, layout }) => ({ id, title, status, layout })) ?? [] };
+  });
+  app.get<{ Params: { id: string; agent: string } }>("/api/projects/:id/agents/:agent/inbox", async (req, reply) => {
+    const c = externalProject(req.params.id, reply);
+    if (!c) return;
+    try { return { messages: c.takeInbox(req.params.agent) }; } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.post<{ Params: { id: string; agent: string } }>("/api/projects/:id/agents/:agent/act", async (req, reply) => {
+    const c = externalProject(req.params.id, reply);
+    if (!c) return;
+    const body = z.object({ tool: z.string(), input: z.unknown().default({}) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "cần {tool, input}" });
+    try { return await c.act(req.params.agent, body.data.tool, body.data.input); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+
   app.get("/api/projects", async () => mgr.db.listProjects());
   app.get<{ Params: { id: string } }>("/api/projects/:id/events", async (req) => mgr.db.events(req.params.id));
 
@@ -186,7 +211,7 @@ export async function buildApp(mgr: Manager, opts: { logger?: boolean } = {}) {
   app.get("/ws", { websocket: true }, (socket) => {
     const send = (m: unknown) => socket.readyState === socket.OPEN && socket.send(JSON.stringify(m));
     sockets.add(send);
-    send({ kind: "hello", mock: mgr.mock, integrations: mgr.integrationStatus(), offices: mgr.db.listOffices(), projects: mgr.db.listProjects(), industries: TEMPLATES.map((t) => t.id) });
+    send({ kind: "hello", mock: mgr.mock, external: mgr.external, integrations: mgr.integrationStatus(), offices: mgr.db.listOffices(), projects: mgr.db.listProjects(), industries: TEMPLATES.map((t) => t.id) });
     const listeners = new Map<string, (e: OfficeEvent) => void>();
     const attach = () => {
       for (const [id, c] of mgr.projects) {

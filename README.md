@@ -42,6 +42,16 @@ Cấu hình trong `.env` (thiếu thì chạy **mô phỏng**: không đăng th�
 
 Lấy token để demo trên Page của bạn: tạo app ở developers.facebook.com → Graph API Explorer → chọn app, thêm 3 quyền trên → *Get Page Access Token* → chọn Page; đổi sang token dài hạn (Access Token Debugger → *Extend*). Sau đó chạy `pnpm fb:setup <page_id>` và dán token dài hạn (nhập ẩn): lệnh tự lấy **Page token** (không hết hạn) của page đó, kiểm tra quyền và ghi `FB_PAGE_ID` + `FB_PAGE_ACCESS_TOKEN` vào `.env` (quyền 600). Token chỉ nằm trong `.env`, không đi vào prompt, log, DB hay trình duyệt. Facebook chỉ cho hẹn giờ từ 10 phút đến 30 ngày; giờ gần hơn 10 phút thì đăng ngay.
 
+## Điều khiển ngoài (không cần Claude API key)
+
+`pnpm run server -- --external`: server không gọi Claude API và không chạy kịch bản mock. Mỗi vai trò nhận thư vào hộp thư riêng, một agent bên ngoài (vd. Claude Code) đọc thư và hành động thay vai trò qua HTTP. Agent đó dùng đúng tool và quyền của vai trò, đi đủ quy trình (cổng CEO duyệt trên web, đăng Facebook thật nếu đã cấu hình):
+
+- `GET /api/projects/<id>/driver`: giai đoạn, vai trò đang có thư chờ, cổng duyệt, bài viết.
+- `GET /api/projects/<id>/agents/<vai trò>/inbox`: lấy (và xoá) thư của vai trò.
+- `POST /api/projects/<id>/agents/<vai trò>/act` `{"tool": "...", "input": {...}}`: gọi tool như vai trò đó. Tool chờ CEO trả `{"done": false}`, kết quả được gửi vào hộp thư vai trò sau khi CEO quyết định.
+
+Các API này chỉ mở khi server chạy `--external` và chỉ nghe ở 127.0.0.1.
+
 ## Chạy
 
 ```bash

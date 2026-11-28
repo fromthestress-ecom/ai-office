@@ -21,6 +21,11 @@ export interface CompanyOptions {
   /** Ngành nghề của văn phòng; mặc định công ty phần mềm. */
   template?: IndustryTemplate;
   officeId?: string;
+  /**
+   * Điều khiển ngoài: không gọi Claude API, không chạy kịch bản mock; thư đến được giữ trong hộp thư để
+   * một agent bên ngoài (vd. Claude Code) đọc và hành động thay vai trò qua HTTP (takeInbox/act).
+   */
+  external?: boolean;
   /** Đội Fanpage: kết nối Facebook (thiếu ⇒ mô phỏng) và OpenAI tạo ảnh (thiếu ⇒ không tạo ảnh AI). */
   social?: { publisher?: FacebookPublisher; openai?: MediaOptions["openai"]; imageBudget?: number };
 }
@@ -36,6 +41,8 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
 
   private db: Db;
   private client?: Anthropic;
+  /** Điều khiển ngoài (xem CompanyOptions.external). */
+  readonly driven: boolean;
   private roles: Map<string, RoleDef>;
   private toolkit: Toolkit;
   private agents = new Map<string, AgentRuntime>();
@@ -60,6 +67,7 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
     this.brief = o.brief;
     this.db = o.db;
     this.client = o.client;
+    this.driven = !o.client && !!o.external;
     this.budget = o.tokenBudget;
     this.workspaceDir = workspacePath(o.projectId);
     this.template = o.template ?? getTemplate(undefined);
@@ -85,7 +93,7 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
 
   private nameOf(id: string) { return id === "ceo" ? "CEO" : `${this.roles.get(id)?.name ?? id} (${id})`; }
 
-  get isMock() { return !this.client; }
+  get isMock() { return !this.client && !this.driven; }
   get pendingApprovals() { return [...this.approvals.keys()]; }
   get isStopped() { return this.stopped; }
   get isPaused() { return this.paused; }
@@ -234,7 +242,7 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
 
   /** Đánh thức mọi agent có thư chờ (song song giữa các agent, tuần tự trong từng agent). */
   private pump() {
-    if (this.isMock || this.paused || this.stopped) return;
+    if (this.isMock || this.driven || this.paused || this.stopped) return;
     for (const id of this.roles.keys()) {
       const q = this.inbox.get(id);
       if (!q?.length || this.running.has(id)) continue;
@@ -250,6 +258,44 @@ export class Company extends EventEmitter<{ event: [OfficeEvent] }> {
           this.checkIdle();
         });
     }
+  }
+
+  // ---- Điều khiển ngoài ----
+  /** Lấy (và xoá) thư đang chờ của một vai trò. */
+  takeInbox(agent: string): string[] {
+    if (!this.driven) throw new Error("Dự án không ở chế độ điều khiển ngoài.");
+    if (!this.roles.has(agent)) throw new Error(`Không có vai trò ${agent}.`);
+    const q = this.inbox.get(agent) ?? [];
+    this.inbox.set(agent, []);
+    return q;
+  }
+
+  /** Thư đang chờ theo vai trò (để biết ai cần hành động). */
+  pendingInbox(): Record<string, number> {
+    return Object.fromEntries([...this.inbox].filter(([, q]) => q.length).map(([k, q]) => [k, q.length]));
+  }
+
+  /**
+   * Vai trò gọi một tool như agent thật (cùng quyền, cùng kiểm tra). Văn phòng 3D thấy nhân viên nghĩ → làm → rảnh.
+   * Tool chờ CEO (request_approval/schedule_post) quá waitMs thì trả pending; kết quả sau đó được gửi vào hộp thư vai trò.
+   */
+  async act(agent: string, tool: string, input: unknown, waitMs = 1500): Promise<{ done: boolean; content?: string; isError?: boolean }> {
+    if (!this.driven) throw new Error("Dự án không ở chế độ điều khiển ngoài.");
+    const role = this.roles.get(agent);
+    if (!role) throw new Error(`Không có vai trò ${agent}.`);
+    if (this.stopped) return { done: true, content: "Dự án đã dừng.", isError: true };
+    this.emitEvent({ type: "agent.thinking", agent });
+    const run = this.toolkit.execute(tool, input, { agent, bus: this.busFor(), allowed: role.tools }).then((r) => {
+      const text = typeof r.content === "string" ? r.content
+        : r.content.map((b) => (b.type === "text" ? b.text : "[ảnh: xem file trực tiếp trong workspace]")).join("\n");
+      return { content: text, isError: r.isError };
+    });
+    void run.finally(() => this.emitEvent({ type: "agent.idle", agent }));
+    const timeout = new Promise<"wait">((r) => setTimeout(() => r("wait"), waitMs));
+    const first = await Promise.race([run, timeout]);
+    if (first !== "wait") return { done: true, ...first };
+    void run.then((r) => this.enqueue(agent, `[hệ thống] Kết quả ${tool}: ${r.isError ? "LỖI " : ""}${r.content}`));
+    return { done: false };
   }
 
   private checkIdle() {
