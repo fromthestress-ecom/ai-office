@@ -54,3 +54,31 @@ describe("wire schemas", () => {
     expect(CeoCommand.safeParse({ type: "project.create", brief: "x" }).success).toBe(true);
   });
 });
+
+describe("facebook skills", () => {
+  it("lists every layout with exact sizes from the article", async () => {
+    const { FB_LAYOUTS, fbLayout, skillText } = await import("./index");
+    expect(fbLayout("single_portrait")!.images).toEqual([{ w: 1080, h: 1350, role: "main" }]);
+    expect(fbLayout("three_main_landscape")!.images.map((i) => `${i.w}x${i.h}`)).toEqual(["1920x960", "1920x1920", "1920x1920"]);
+    expect(fbLayout("five_portrait")!.images).toHaveLength(5);
+    for (const l of FB_LAYOUTS) expect(skillText("fb_image_sizes")).toContain(l.id);
+    expect(skillText("fb_posting_time")).toContain("Asia/Ho_Chi_Minh");
+  });
+
+  it("marketing runs the fanpage team", () => {
+    const t = getTemplate("marketing");
+    expect(t.social).toEqual({ platform: "facebook", writer: "copywriter", designer: "designer", moderator: "social" });
+    expect(roleList(t)).toHaveLength(9);
+    expect(roleList(t).find((r) => r.id === "social")!.skills).toEqual(["fb_image_sizes", "fb_posting_time"]);
+  });
+
+  it("validator rejects social tools without social and mock images that break the layout", () => {
+    const t = getTemplate("marketing");
+    expect(validateTemplate({ ...t, social: undefined }).some((e) => e.includes("social"))).toBe(true);
+    const badMock = { ...t, mock: { ...t.mock, script: [
+      { post: { id: 9, by: "copywriter", status: "content_review", layout: "single_square" } },
+      { post: { id: 9, by: "designer", status: "final_review", images: [{ path: "a.png", w: 100, h: 100, bg: ["#000", "#fff"] as [string, string], text: "x" }] } },
+    ] } };
+    expect(validateTemplate(badMock).some((e) => e.includes("không khớp layout"))).toBe(true);
+  });
+});

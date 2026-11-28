@@ -3,6 +3,8 @@
  * kịch bản mock. Server dùng để dựng agent, web dùng để dựng văn phòng 3D. Thêm ngành mới = thêm 1 file template.
  */
 
+import type { SkillId } from "./skills/facebook";
+
 /** Định dạng id của vai trò/giai đoạn/phòng ban. "ceo" được dành riêng cho con người. */
 export const ID_RE = /^[a-z][a-z0-9_]{0,31}$/;
 
@@ -10,7 +12,15 @@ export const TOOL_NAMES = [
   "send_message", "list_tasks", "create_task", "update_task",
   "read_file", "write_file", "list_files", "run_command",
   "request_approval", "set_phase",
+  // Fanpage (chỉ có ở ngành có template.social)
+  "submit_post", "review_post", "attach_images", "schedule_post", "list_posts", "post_history",
+  "generate_image", "compose_image", "view_image", "list_assets",
 ] as const;
+/** Tool của quy trình bài đăng mạng xã hội: chỉ bật khi template có `social`. */
+export const SOCIAL_TOOLS: readonly ToolName[] = [
+  "submit_post", "review_post", "attach_images", "schedule_post", "list_posts", "post_history",
+  "generate_image", "compose_image", "view_image", "list_assets",
+];
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 /** Loại nội dung trên màn hình máy tính ở bàn làm việc. */
@@ -48,6 +58,8 @@ export interface RoleTemplate {
   persona: string;
   /** File bàn giao chính (sinh dòng "Bàn giao: …" trong prompt). */
   deliverables?: string[];
+  /** Kỹ năng (kiến thức) chèn vào prompt, vd. kích thước ảnh Facebook. */
+  skills?: SkillId[];
   look: Look;
   /** Màu nhấn của thẻ tên. */
   color: string;
@@ -81,7 +93,28 @@ export type MockStep =
   | { idle: string }
   | { phase: string }
   | { approve: [from: string, title: string, body: string] }
-  | { wait: number };
+  | { wait: number }
+  /** Cập nhật một bài đăng (mock): gộp vào trạng thái bài theo id. */
+  | { post: MockPost };
+
+/** Ảnh mẫu của mock: vẽ bằng code (gradient + chữ), không gọi API tạo ảnh. */
+export interface MockImage { path: string; w: number; h: number; bg: [string, string]; text: string }
+export interface MockPost {
+  id: number;
+  /** Người thực hiện bước này (để hiện tool call trong văn phòng). */
+  by: string;
+  status: string;
+  title?: string;
+  caption?: string;
+  hashtags?: string[];
+  layout?: string;
+  imageBriefs?: string[];
+  images?: MockImage[];
+  /** Giờ đăng dạng "YYYY-MM-DD HH:mm" (giờ Việt Nam), tính từ ngày chạy mock nếu chỉ có "+Nd HH:mm". */
+  scheduledAt?: string;
+  timeReason?: string;
+  note?: string;
+}
 
 export interface IndustryTemplate {
   id: string;
@@ -103,6 +136,8 @@ export interface IndustryTemplate {
     preview: boolean;      // sản phẩm là trang web xem trước được
   };
   facilities: { serverRoom?: boolean };
+  /** Đội chăm sóc Fanpage: bật nhóm tool bài đăng và chỉ định ai làm bước nào. */
+  social?: { platform: "facebook"; writer: string; designer: string; moderator: string };
   sampleBriefs: string[];
   mock: { script: MockStep[]; files: Record<string, string> };
 }

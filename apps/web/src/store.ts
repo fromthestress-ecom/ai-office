@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import {
-  DEFAULT_INDUSTRY, getTemplate, phaseLabel, roleList, type IndustryTemplate, type Office, type OfficeEvent, type ProjectRow, type Task,
+  DEFAULT_INDUSTRY, getTemplate, phaseLabel, roleList, type IndustryTemplate, type Office, type OfficeEvent, type Post, type ProjectRow, type Task,
 } from "@ai-office/shared";
 import { layoutFor, seatOf, visitSpot } from "./layout";
 
@@ -12,7 +12,8 @@ export interface AgentView {
   walkTo?: { x: number; z: number; lookX: number; lookZ: number; until: number };
   tokens: number;
 }
-export interface Approval { id: string; projectId: string; from: string; title: string; body: string }
+export interface Approval { id: string; projectId: string; from: string; title: string; body: string; postId?: number }
+export interface Integrations { facebook: boolean; openai: boolean }
 export interface FeedItem { key: number; ts: number; text: string; kind: "msg" | "tool" | "sys" | "phase" }
 
 export const IDLE: AgentView = { status: "idle", statusUntil: 0, tokens: 0 };
@@ -33,11 +34,16 @@ interface State {
   agents: Record<string, AgentView>;
   tasks: Record<number, Task>;
   approvals: Approval[];
+  /** Bài đăng Fanpage của dự án (ngành có đội social). */
+  posts: Record<number, Post>;
+  /** Kết nối Facebook/OpenAI phía server (không chứa bí mật). */
+  integrations: Integrations;
   feed: FeedItem[];
   totalTokens: number;
   /** Tăng mỗi khi agent có thể đã thay đổi file (write_file/run_command) hoặc đổi giai đoạn: panel Sản phẩm làm mới theo. */
   filesTick: number;
   setConnected(c: boolean, mock?: boolean): void;
+  setIntegrations(i: Integrations): void;
   /** Nhận danh sách văn phòng (+ dự án) từ server/demo; chọn lại văn phòng đã xem lần trước nếu còn. */
   setOffices(offices: Office[], projects?: Pick<ProjectRow, "id" | "officeId">[]): void;
   selectOffice(id: string): void;
@@ -55,7 +61,7 @@ export const fresh = (t: IndustryTemplate): Record<string, AgentView> =>
 
 /** Trạng thái sạch của văn phòng (không có dự án). */
 const blank = (t: IndustryTemplate) => ({
-  projectId: undefined, agents: fresh(t), tasks: {}, approvals: [], feed: [], totalTokens: 0, phase: t.phases[0]!.id, filesTick: 0,
+  projectId: undefined, agents: fresh(t), tasks: {}, approvals: [], posts: {}, feed: [], totalTokens: 0, phase: t.phases[0]!.id, filesTick: 0,
 });
 
 let feedKey = 0;
@@ -64,8 +70,10 @@ const push = (feed: FeedItem[], kind: FeedItem["kind"], text: string, ts: number
 
 export const useOffice = create<State>((set, get) => ({
   connected: false, mock: false, ready: false, offices: [], templateId: DEFAULT_INDUSTRY, projectOffice: {},
+  integrations: { facebook: false, openai: false },
   ...blank(getTemplate(DEFAULT_INDUSTRY)),
   setConnected: (connected, mock) => set((s) => ({ connected, mock: mock ?? s.mock })),
+  setIntegrations: (integrations) => set({ integrations }),
   setOffices: (offices, projects) => {
     const projectOffice = { ...get().projectOffice };
     for (const p of projects ?? []) projectOffice[p.id] = p.officeId;
@@ -138,7 +146,8 @@ export function reduce(s: State, e: OfficeEvent, now = Date.now()): Partial<Stat
     case "project.phase":
       return { ...base, phase: e.phase, filesTick: cur.filesTick + 1, feed: push(cur.feed, "phase", `Giai đoạn: ${phaseLabel(t, e.phase)}`, e.ts) };
     case "approval.requested":
-      return { ...base, approvals: [...cur.approvals, { id: e.id, projectId: e.projectId, from: e.from, title: e.title, body: e.body }] };
+      return { ...base, approvals: [...cur.approvals, { id: e.id, projectId: e.projectId, from: e.from, title: e.title, body: e.body, postId: e.postId }] };
+    case "post.updated": return { ...base, posts: { ...cur.posts, [e.post.id]: e.post }, filesTick: cur.filesTick + 1 };
     case "approval.resolved": return { ...base, approvals: cur.approvals.filter((a) => a.id !== e.id) };
     case "usage":
       patch(e.agent, { tokens: (agents[e.agent]?.tokens ?? 0) + e.inputTokens + e.outputTokens });

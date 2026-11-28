@@ -26,6 +26,7 @@ export function connect() {
       const st = useOffice.getState();
       if (d.kind === "hello") {
         st.setConnected(true, d.mock);
+        if (d.integrations) st.setIntegrations(d.integrations);
         st.setOffices(d.offices ?? [], d.projects ?? []);
       } else if (d.kind === "offices") st.setOffices(d.offices ?? []);
       else if (d.kind === "ack") {

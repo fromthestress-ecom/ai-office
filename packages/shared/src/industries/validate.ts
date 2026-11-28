@@ -1,4 +1,5 @@
-import { ID_RE, TOOL_NAMES, type IndustryTemplate } from "./types";
+import { ID_RE, SOCIAL_TOOLS, TOOL_NAMES, type IndustryTemplate } from "./types";
+import { SKILLS, fbLayout } from "./skills/facebook";
 
 export const MAX_ROLES = 10;
 export const MAX_WORK_DEPARTMENTS = 5;
@@ -35,6 +36,20 @@ export function validateTemplate(t: IndustryTemplate): string[] {
   for (const r of roles) {
     for (const tool of r.tools) if (!(TOOL_NAMES as readonly string[]).includes(tool)) err.push(`${r.id}: tool lạ ${tool}`);
     if (!t.workspace.commands && r.tools.includes("run_command")) err.push(`${r.id}: run_command trong khi workspace.commands=false`);
+    if (!t.social && r.tools.some((x) => SOCIAL_TOOLS.includes(x))) err.push(`${r.id}: tool bài đăng trong khi template không có social`);
+    for (const k of r.skills ?? []) if (!(k in SKILLS)) err.push(`${r.id}: kỹ năng lạ ${k}`);
+  }
+  if (t.social) {
+    const need: [string, string, string[]][] = [
+      ["writer", t.social.writer, ["submit_post"]],
+      ["designer", t.social.designer, ["attach_images", "compose_image"]],
+      ["moderator", t.social.moderator, ["review_post", "schedule_post", "view_image"]],
+    ];
+    for (const [k, id, tools] of need) {
+      const r = roles.find((x) => x.id === id);
+      if (!r) { err.push(`social.${k} không tồn tại: ${id}`); continue; }
+      for (const tool of tools) if (!r.tools.includes(tool as never)) err.push(`social.${k} (${id}) thiếu tool ${tool}`);
+    }
   }
   if (t.phases.length < 2) err.push("cần ít nhất 2 giai đoạn");
   if (t.phases.at(-1)?.id !== "done") err.push('giai đoạn cuối phải là "done"');
@@ -44,6 +59,7 @@ export function validateTemplate(t: IndustryTemplate): string[] {
   const who = (id: string, allowCeo = false) => {
     if (!(roleIds.has(id) || (allowCeo && id === "ceo"))) err.push(`mock: vai trò lạ ${id}`);
   };
+  const layouts = new Map<number, string>();
   for (const s of t.mock.script) {
     if ("say" in s) { who(s.say[0], true); who(s.say[1], true); }
     else if ("tool" in s) {
@@ -58,6 +74,18 @@ export function validateTemplate(t: IndustryTemplate): string[] {
     else if ("idle" in s) who(s.idle);
     else if ("phase" in s) { if (!phaseIds.has(s.phase)) err.push(`mock: giai đoạn lạ ${s.phase}`); }
     else if ("approve" in s) who(s.approve[0]);
+    else if ("post" in s) {
+      if (!t.social) err.push("mock: bước post trong khi template không có social");
+      who(s.post.by);
+      if (s.post.layout) {
+        if (!fbLayout(s.post.layout)) err.push(`mock: layout lạ ${s.post.layout}`);
+        layouts.set(s.post.id, s.post.layout);
+      }
+      const l = fbLayout(layouts.get(s.post.id) ?? "");
+      if (s.post.images && (!l || s.post.images.length !== l.images.length || s.post.images.some((im, i) => im.w !== l.images[i]!.w || im.h !== l.images[i]!.h))) {
+        err.push(`mock: ảnh bài #${s.post.id} không khớp layout ${l?.id ?? "(chưa chọn)"}`);
+      }
+    }
   }
   if (t.workspace.preview && t.mock.files["index.html"] === undefined) err.push("preview=true nhưng mock thiếu index.html");
   return err;

@@ -1,8 +1,12 @@
 import { useState } from "react";
 import { displayName, getTemplate, roleOf } from "@ai-office/shared";
-import { useOffice } from "../store";
+import { useOffice, type Approval } from "../store";
+import type { Post } from "@ai-office/shared";
 import { sendCommand } from "../net";
 import { Deliverables } from "./Deliverables";
+import { Posts, PostModal, usePostView } from "./Posts";
+import { Brand } from "./Brand";
+import { FbPost, fmtWhen } from "./FbPost";
 import { CollapseButton } from "./Collapse";
 import { useOnboarding, useUi, type TagKey } from "../ui";
 import { useTime, type TimeMode } from "../scene/env";
@@ -11,7 +15,7 @@ const box: React.CSSProperties = { background: "#0b1020e6", color: "#e8edf5", bo
 const btn = (bg: string): React.CSSProperties => ({ background: bg, color: "#fff", border: 0, borderRadius: 6, padding: "6px 12px", cursor: "pointer", font: "600 12px system-ui" });
 
 export function Hud() {
-  const { connected, mock, projectId, approvals, feed, tasks, totalTokens, offices, officeId, templateId } = useOffice();
+  const { connected, mock, projectId, approvals, feed, tasks, totalTokens, offices, officeId, templateId, posts } = useOffice();
   const template = getTemplate(templateId);
   const office = offices.find((o) => o.id === officeId);
   const nm = (r: string) => displayName(template, r);
@@ -74,19 +78,12 @@ export function Hud() {
         </>}
       </div>
 
-      <div className="hud-right" style={{ display: "flex", flexDirection: "column", gap: 12, width: 320, pointerEvents: "none", alignSelf: "flex-start" }}>
-        {approvals.map((a) => (
-          <div key={a.id} style={{ ...box, pointerEvents: "auto", border: "1px solid #fbbf24" }}>
-            <div style={{ color: "#fbbf24", fontWeight: 700 }}>✅ Cần CEO duyệt — {nm(a.from)}</div>
-            <div style={{ fontWeight: 600, margin: "4px 0" }}>{a.title}</div>
-            <div style={{ whiteSpace: "pre-wrap", opacity: 0.85, marginBottom: 8 }}>{a.body}</div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button style={btn("#16a34a")} onClick={() => sendCommand({ type: "approval.resolve", projectId: a.projectId, id: a.id, approved: true })}>Duyệt</button>
-              <button style={btn("#dc2626")} onClick={() => sendCommand({ type: "approval.resolve", projectId: a.projectId, id: a.id, approved: false })}>Từ chối</button>
-            </div>
-          </div>
-        ))}
+      <div className="hud-right" style={{ display: "flex", flexDirection: "column", gap: 12, width: 340, pointerEvents: "none", alignSelf: "flex-start", maxHeight: "calc(100vh - 24px)", overflowY: "auto" }}>
+        {approvals.map((a) => <ApprovalCard key={a.id} a={a} name={nm} post={a.postId !== undefined ? posts[a.postId] : undefined} pageName={office?.name ?? "Fanpage"} />)}
+        <Posts />
+        <Brand />
         <Deliverables />
+        <PostModal />
         {list.length > 0 && (
           <div style={{ ...box, pointerEvents: "auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -101,6 +98,32 @@ export function Hud() {
             ))}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Thẻ duyệt của CEO; duyệt bài đăng thì kèm bản xem trước kiểu Facebook và ô ghi chú. */
+function ApprovalCard({ a, name, post, pageName }: { a: Approval; name: (id: string) => string; post?: Post; pageName: string }) {
+  const [note, setNote] = useState("");
+  const open = usePostView((v) => v.open);
+  const resolve = (approved: boolean) => sendCommand({ type: "approval.resolve", projectId: a.projectId, id: a.id, approved, ...(note.trim() ? { note: note.trim() } : {}) });
+  return (
+    <div style={{ ...box, pointerEvents: "auto", border: "1px solid #fbbf24" }}>
+      <div style={{ color: "#fbbf24", fontWeight: 700 }}>✅ Cần CEO duyệt — {name(a.from)}</div>
+      <div style={{ fontWeight: 600, margin: "4px 0" }}>{a.title}</div>
+      {post ? (
+        <>
+          {post.scheduledAt && <div style={{ marginBottom: 6 }}>🕒 <b>{fmtWhen(post.scheduledAt)}</b> <span style={{ opacity: 0.8 }}>{post.timeReason}</span></div>}
+          <div style={{ maxHeight: 360, overflowY: "auto", borderRadius: 8, marginBottom: 6 }}><FbPost post={post} pageName={pageName} compact /></div>
+          <button onClick={() => open(post.id)} style={{ ...btn("#334155"), marginBottom: 6 }}>Phóng to bài</button>
+        </>
+      ) : <div style={{ whiteSpace: "pre-wrap", opacity: 0.85, marginBottom: 8, maxHeight: 200, overflowY: "auto" }}>{a.body}</div>}
+      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ghi chú (tuỳ chọn, vd. lý do từ chối)" aria-label="Ghi chú duyệt"
+        style={{ width: "100%", boxSizing: "border-box", padding: 6, borderRadius: 6, border: "1px solid #334", background: "#151b2e", color: "#fff", marginBottom: 6 }} />
+      <div style={{ display: "flex", gap: 6 }}>
+        <button style={btn("#16a34a")} onClick={() => resolve(true)}>{post ? "Duyệt & đăng" : "Duyệt"}</button>
+        <button style={btn("#dc2626")} onClick={() => resolve(false)}>Từ chối</button>
       </div>
     </div>
   );

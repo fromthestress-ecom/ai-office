@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SAMPLE_MARKER } from "@ai-office/shared";
 import type { Company } from "./company.js";
+import { renderMockImage } from "./media.js";
 
 /** Phát lại kịch bản mock của ngành nghề (không tốn token) qua đúng đường Event như agent thật. */
 export async function runMock(c: Company, speed = 1) {
@@ -29,6 +30,17 @@ export async function runMock(c: Company, speed = 1) {
     else if ("idle" in s) c.emitEvent({ type: "agent.idle", agent: s.idle });
     else if ("phase" in s) bus.setPhase(c.template.phaseOwner, s.phase);
     else if ("approve" in s) await bus.requestApproval(...s.approve);
+    else if ("post" in s) {
+      if (!c.posts) continue;
+      for (const im of s.post.images ?? []) {
+        const target = path.join(c.workspaceDir, im.path);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, await renderMockImage(im));
+      }
+      const tool = { content_review: "submit_post", revise_content: "review_post", design: "review_post", revise_design: "review_post", final_review: "attach_images", ready: "review_post", awaiting_ceo: "schedule_post" }[s.post.status];
+      if (tool) c.emitEvent({ type: "agent.tool_call", agent: s.post.by, tool, summary: `bài #${s.post.id} → ${s.post.status}` });
+      await c.posts.mockStep(s.post);
+    }
     else await sleep(s.wait);
     if (!("wait" in s)) await sleep(350);
   }

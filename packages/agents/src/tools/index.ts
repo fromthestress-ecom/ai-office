@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { TaskStatus, type PhaseTemplate, type Task, type ToolName } from "@ai-office/shared";
+import { FB_LAYOUT_IDS, SOCIAL_TOOLS, TaskStatus, fbLayout, type PhaseTemplate, type Post, type Task, type ToolName } from "@ai-office/shared";
 import { ALLOWED_BINARIES, resolveInside, runCommand, truncate } from "./sandbox";
 
 /** Cầu nối từ tool sang công ty (do orchestrator của server hiện thực). Id vai trò/giai đoạn đã được toolkit kiểm tra. */
@@ -15,13 +15,62 @@ export interface OfficeBus {
   requestApproval(from: string, title: string, body: string): Promise<{ approved: boolean; note?: string }>;
   setPhase(by: string, phase: string): void;
   toolCalled(agent: string, tool: string, summary: string): void;
+  /** Chỉ có ở công ty có đội Fanpage (template.social). */
+  posts?: PostsApi;
+  media?: MediaApi;
 }
+
+/** Quy trình bài đăng (server kiểm tra vai trò + trạng thái; lỗi ném ra thành is_error cho agent). */
+export interface PostsApi {
+  submit(by: string, p: { id?: number; title: string; caption: string; hashtags: string[]; layout: string; imageBriefs: string[] }): Post;
+  review(by: string, r: { id: number; approved: boolean; note: string; sendBackTo?: "writer" | "designer" }): Post;
+  attach(by: string, a: { id: number; images: string[] }): Promise<Post>;
+  /** Chờ CEO duyệt rồi đăng/hẹn giờ. Trả về kết quả dạng chữ. */
+  schedule(by: string, s: { id: number; time: string; reason: string }): Promise<string>;
+  list(): Post[];
+  history(): Promise<string>;
+}
+
+/** Ảnh: tạo bằng AI, chèn chữ bằng code, xem lại (ảnh thu nhỏ base64), tài sản của khách. */
+export interface MediaApi {
+  generate(by: string, g: { prompt: string; out: string; w: number; h: number; references?: string[] }): Promise<string>;
+  compose(by: string, c: ComposeSpec): Promise<string>;
+  view(path: string): Promise<{ data: string; mediaType: "image/jpeg" | "image/png"; w: number; h: number }>;
+  assets(): string;
+}
+
+const Color = z.string().regex(/^(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))$/, "màu dạng #rrggbb hoặc rgba(...)");
+const Frac = z.number().min(0).max(1);
+export const ComposeSpec = z.object({
+  out: z.string(),
+  w: z.number().int().min(64).max(4096),
+  h: z.number().int().min(64).max(4096),
+  background: z.object({
+    image: z.string().optional(),
+    color: Color.optional(),
+    gradient: z.tuple([Color, Color]).optional(),
+  }),
+  texts: z.array(z.object({
+    text: z.string().min(1).max(200),
+    x: Frac, y: Frac,
+    width: Frac.optional(),
+    size: z.number().min(8).max(400),
+    color: Color.optional(),
+    weight: z.enum(["normal", "bold"]).optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+    box: Color.optional(),
+  })).max(6).default([]),
+  logo: z.object({ image: z.string(), x: Frac, y: Frac, width: Frac }).optional(),
+});
+export type ComposeSpec = z.infer<typeof ComposeSpec>;
+
+type Blocks = Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam>;
 
 interface ToolImpl<S extends z.ZodTypeAny> {
   description: string;
   schema: S;
   json: Anthropic.Tool["input_schema"];
-  run(input: z.infer<S>, ctx: { agent: string; bus: OfficeBus }): Promise<string> | string;
+  run(input: z.infer<S>, ctx: { agent: string; bus: OfficeBus }): Promise<string | Blocks> | string | Blocks;
   summary(input: z.infer<S>): string;
 }
 const def = <S extends z.ZodTypeAny>(t: ToolImpl<S>) => t;
@@ -37,7 +86,13 @@ export interface ToolkitSpec {
   phases: PhaseTemplate[];
   /** false ⇒ không có run_command. */
   commands: boolean;
+  /** true ⇒ có nhóm tool bài đăng (Fanpage). */
+  social?: boolean;
 }
+
+const posts = (bus: OfficeBus) => { if (!bus.posts) throw new Error("Công ty này không có quy trình bài đăng."); return bus.posts; };
+const media = (bus: OfficeBus) => { if (!bus.media) throw new Error("Công ty này không có công cụ ảnh."); return bus.media; };
+const postLine = (p: Post) => `#${p.id} [${p.status}] ${p.title} · ${p.layout} · ${p.images.length} ảnh${p.scheduledAt ? ` · ${new Date(p.scheduledAt).toISOString()}` : ""}`;
 
 /** Bộ tool cho một công ty: enum người nhận/người được giao/giai đoạn sinh từ template ngành nghề. */
 export function createToolkit(spec: ToolkitSpec) {
@@ -136,9 +191,123 @@ export function createToolkit(spec: ToolkitSpec) {
       run: ({ phase }, { agent, bus }) => { bus.setPhase(agent, phase); return `Giai đoạn: ${phase}`; },
       summary: (i) => `giai đoạn → ${i.phase}`,
     }),
+
+    // ---- Fanpage ----
+    submit_post: def({
+      description: "Content Writer gửi bài cho kiểm duyệt (bài mới), hoặc kèm id để gửi lại bài bị trả về. image_briefs: mô tả từng ảnh theo đúng thứ tự và số ảnh của layout.",
+      schema: z.object({
+        id: z.number().int().optional(), title: z.string().min(1).max(80), caption: z.string().min(1).max(5000),
+        hashtags: z.array(z.string()).max(15).default([]), layout: enumOf(FB_LAYOUT_IDS), image_briefs: z.array(z.string().min(1)).min(1).max(10),
+      }),
+      json: obj({
+        id: { type: "integer", description: "Chỉ khi sửa bài bị trả lại" }, title: { type: "string" }, caption: { type: "string" },
+        hashtags: { type: "array", items: { type: "string" } }, layout: { type: "string", enum: FB_LAYOUT_IDS },
+        image_briefs: { type: "array", items: { type: "string" } },
+      }, ["title", "caption", "layout", "image_briefs"]),
+      run: (i, { agent, bus }) => {
+        const need = fbLayout(i.layout)!.images.length;
+        if (i.image_briefs.length !== need) throw new Error(`Layout ${i.layout} cần đúng ${need} mô tả ảnh (đang ${i.image_briefs.length}).`);
+        const p = posts(bus).submit(agent, { id: i.id, title: i.title, caption: i.caption, hashtags: i.hashtags, layout: i.layout, imageBriefs: i.image_briefs });
+        return `Đã gửi bài #${p.id} cho kiểm duyệt.`;
+      },
+      summary: (i) => (i.id ? `gửi lại bài #${i.id}` : `gửi bài "${i.title}"`),
+    }),
+    review_post: def({
+      description: "Kiểm duyệt bài đang chờ duyệt (vòng 1: nội dung; vòng 2: ảnh + chữ). approved=false thì note phải nói rõ cần sửa gì; ở vòng 2 có thể trả về writer hoặc designer (mặc định designer).",
+      schema: z.object({ id: z.number().int(), approved: z.boolean(), note: z.string().min(1), send_back_to: z.enum(["writer", "designer"]).optional() }),
+      json: obj({ id: { type: "integer" }, approved: { type: "boolean" }, note: { type: "string" }, send_back_to: { type: "string", enum: ["writer", "designer"] } }, ["id", "approved", "note"]),
+      run: (i, { agent, bus }) => {
+        const p = posts(bus).review(agent, { id: i.id, approved: i.approved, note: i.note, sendBackTo: i.send_back_to });
+        return `Bài #${p.id} → ${p.status}.`;
+      },
+      summary: (i) => `${i.approved ? "duyệt" : "trả lại"} bài #${i.id}`,
+    }),
+    attach_images: def({
+      description: "Designer nộp ảnh cho bài (đường dẫn trong workspace, đúng thứ tự và kích thước của layout). Hệ thống kiểm tra kích thước.",
+      schema: z.object({ id: z.number().int(), images: z.array(z.string()).min(1).max(10) }),
+      json: obj({ id: { type: "integer" }, images: { type: "array", items: { type: "string" } } }, ["id", "images"]),
+      run: async (i, { agent, bus }) => `Bài #${(await posts(bus).attach(agent, i)).id} đã nộp ảnh, chờ kiểm duyệt vòng 2.`,
+      summary: (i) => `nộp ${i.images.length} ảnh cho bài #${i.id}`,
+    }),
+    schedule_post: def({
+      description: "Chọn giờ đăng cho bài đã đạt kiểm duyệt rồi xin CEO duyệt. time: 'YYYY-MM-DD HH:mm' giờ Việt Nam. Chờ CEO trả lời; được duyệt thì hệ thống đăng/hẹn giờ trên Facebook.",
+      schema: z.object({ id: z.number().int(), time: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/), reason: z.string().min(1) }),
+      json: obj({ id: { type: "integer" }, time: { type: "string", description: "YYYY-MM-DD HH:mm (Asia/Ho_Chi_Minh)" }, reason: { type: "string" } }, ["id", "time", "reason"]),
+      run: (i, { agent, bus }) => posts(bus).schedule(agent, i),
+      summary: (i) => `hẹn giờ bài #${i.id} lúc ${i.time}`,
+    }),
+    list_posts: def({
+      description: "Xem bảng bài viết của dự án (trạng thái từng bài). Có id thì xem chi tiết một bài.",
+      schema: z.object({ id: z.number().int().optional() }),
+      json: obj({ id: { type: "integer" } }, []),
+      run: ({ id }, { bus }) => {
+        const all = posts(bus).list();
+        if (id === undefined) return all.map(postLine).join("\n") || "(chưa có bài)";
+        const p = all.find((x) => x.id === id);
+        if (!p) return `Không có bài #${id}.`;
+        return JSON.stringify({ ...p, notes: p.notes.slice(-6) }, null, 1);
+      },
+      summary: (i) => (i.id ? `xem bài #${i.id}` : "xem bảng bài viết"),
+    }),
+    post_history: def({
+      description: "Số liệu các bài đã đăng của page (giờ đăng, tương tác) gộp theo khung giờ, để chọn giờ đăng.",
+      schema: z.object({}),
+      json: obj({}, []),
+      run: (_i, { bus }) => posts(bus).history(),
+      summary: () => "xem số liệu bài cũ",
+    }),
+    generate_image: def({
+      description: "Tạo ảnh nền bằng AI (không có chữ) rồi cắt đúng w×h, lưu vào out (.png). references: ảnh khách (asset:<tên>) hoặc ảnh trong workspace để AI dựa vào.",
+      schema: z.object({ prompt: z.string().min(1).max(3000), out: z.string(), w: z.number().int().min(64).max(4096), h: z.number().int().min(64).max(4096), references: z.array(z.string()).max(4).optional() }),
+      json: obj({
+        prompt: { type: "string" }, out: { type: "string" }, w: { type: "integer" }, h: { type: "integer" },
+        references: { type: "array", items: { type: "string" } },
+      }, ["prompt", "out", "w", "h"]),
+      run: (i, { agent, bus }) => media(bus).generate(agent, i),
+      summary: (i) => `tạo ảnh ${i.w}×${i.h} → ${i.out}`,
+    }),
+    compose_image: def({
+      description:
+        "Dựng ảnh cuối bằng code: nền (ảnh trong workspace, asset:<tên>, màu hoặc gradient; ảnh được cắt phủ đúng w×h) + chữ tiếng Việt + logo. " +
+        "Toạ độ x,y,width là tỉ lệ 0–1 của ảnh (y là mép trên khối chữ; x theo align: left=mép trái, center=giữa, right=mép phải). size là cỡ chữ px.",
+      schema: ComposeSpec,
+      json: obj({
+        out: { type: "string" }, w: { type: "integer" }, h: { type: "integer" },
+        background: { type: "object", properties: { image: { type: "string" }, color: { type: "string" }, gradient: { type: "array", items: { type: "string" } } } },
+        texts: { type: "array", items: { type: "object", properties: {
+          text: { type: "string" }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, size: { type: "number" },
+          color: { type: "string" }, weight: { type: "string", enum: ["normal", "bold"] }, align: { type: "string", enum: ["left", "center", "right"] },
+          box: { type: "string", description: "màu nền sau chữ, vd. rgba(0,0,0,0.45)" },
+        }, required: ["text", "x", "y", "size"] } },
+        logo: { type: "object", properties: { image: { type: "string" }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" } } },
+      }, ["out", "w", "h", "background"]),
+      run: (i, { agent, bus }) => media(bus).compose(agent, i),
+      summary: (i) => `dựng ảnh ${i.w}×${i.h} → ${i.out}`,
+    }),
+    view_image: def({
+      description: "Xem một ảnh (trong workspace hoặc asset:<tên>) để kiểm tra bằng mắt; trả về ảnh thu nhỏ kèm kích thước gốc.",
+      schema: z.object({ path: z.string() }),
+      json: obj({ path: { type: "string" } }, ["path"]),
+      run: async ({ path: p }, { bus }) => {
+        const v = await media(bus).view(p);
+        return [
+          { type: "text", text: `${p}: ${v.w}×${v.h}px` },
+          { type: "image", source: { type: "base64", media_type: v.mediaType, data: v.data } },
+        ] satisfies Blocks;
+      },
+      summary: (i) => `xem ${i.path}`,
+    }),
+    list_assets: def({
+      description: "Hồ sơ thương hiệu của khách (BRAND) và danh sách ảnh khách đã gửi (dùng bằng asset:<tên>).",
+      schema: z.object({}),
+      json: obj({}, []),
+      run: (_i, { bus }) => media(bus).assets(),
+      summary: () => "hồ sơ thương hiệu + ảnh khách",
+    }),
   } satisfies Record<ToolName, ToolImpl<z.ZodTypeAny>>;
 
-  const available = (n: string): n is ToolName => n in REGISTRY && (spec.commands || n !== "run_command");
+  const available = (n: string): n is ToolName =>
+    n in REGISTRY && (spec.commands || n !== "run_command") && (!!spec.social || !SOCIAL_TOOLS.includes(n as ToolName));
 
   return {
     /** Định nghĩa tool gửi cho Claude (bỏ tool không khả dụng ở công ty này). */
@@ -148,7 +317,7 @@ export function createToolkit(spec: ToolkitSpec) {
     /** Thực thi 1 tool_use. Lỗi (kể cả vi phạm sandbox) trả về cho model dưới dạng is_error, không làm sập vòng lặp. */
     async execute(
       name: string, rawInput: unknown, ctx: { agent: string; bus: OfficeBus; allowed: ToolName[] },
-    ): Promise<{ content: string; isError: boolean }> {
+    ): Promise<{ content: string | Blocks; isError: boolean }> {
       if (!available(name) || !ctx.allowed.includes(name)) {
         return { content: `Tool không khả dụng cho vai trò của bạn: ${name}`, isError: true };
       }
@@ -157,7 +326,8 @@ export function createToolkit(spec: ToolkitSpec) {
       if (!parsed.success) return { content: `Input không hợp lệ: ${parsed.error.message}`, isError: true };
       ctx.bus.toolCalled(ctx.agent, name, impl.summary(parsed.data));
       try {
-        return { content: String(await impl.run(parsed.data, ctx)), isError: false };
+        const out = await impl.run(parsed.data, ctx);
+        return { content: typeof out === "string" ? out : Array.isArray(out) ? out : String(out), isError: false };
       } catch (e) {
         return { content: `Lỗi: ${e instanceof Error ? e.message : String(e)}`, isError: true };
       }

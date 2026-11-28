@@ -6,7 +6,8 @@ interface UiState {
   tags: Record<TagKey, boolean>;
   collapsed: Record<string, boolean>;
   toggleTag(k: TagKey): void;
-  toggleCollapsed(id: string): void;
+  /** def: trạng thái mặc định khi chưa từng bấm (vd. khung mặc định thu gọn). */
+  toggleCollapsed(id: string, def?: boolean): void;
 }
 
 const KEY = "ai-office-ui-v1";
@@ -27,7 +28,7 @@ function save(s: Pick<UiState, "tags" | "collapsed">) {
 export const useUi = create<UiState>((set, get) => ({
   ...load(),
   toggleTag: (k) => { set((s) => ({ tags: { ...s.tags, [k]: !s.tags[k] } })); save(get()); },
-  toggleCollapsed: (id) => { set((s) => ({ collapsed: { ...s.collapsed, [id]: !s.collapsed[id] } })); save(get()); },
+  toggleCollapsed: (id, def = false) => { set((s) => ({ collapsed: { ...s.collapsed, [id]: !(s.collapsed[id] ?? def) } })); save(get()); },
 }));
 
 /** Trạng thái màn chọn ngành: đang mở (tạo văn phòng mới) và ngành đang xem trước phía sau. */

@@ -6,6 +6,7 @@ import { software } from "./software";
 import type { IndustryTemplate, RoleInfo } from "./types";
 
 export * from "./types";
+export * from "./skills/facebook";
 export { coreDepartments, MSG, FILES, SPECIALIST } from "./core";
 export { validateTemplate, MAX_ROLES, MAX_WORK_DEPARTMENTS } from "./validate";
 
